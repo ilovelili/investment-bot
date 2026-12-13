@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Automated Trading</title>
+<link rel="stylesheet" href="/assets/trading.css">
+<script type="module" src="/assets/trading.js"></script>
+<main>
+  <header>
+    <div><h1>Automated Trading</h1><p id="market" aria-live="polite">Checking the U.S. market…</p></div>
+    <button id="refresh">Refresh</button>
+  </header>
+  <section aria-labelledby="watchlist-title">
+    <div class="section-title"><h2 id="watchlist-title">Watchlist</h2><span id="session"></span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th scope="col">Company</th><th scope="col">Price & performance</th><th scope="col">Trade idea</th><th scope="col">Reason & news</th></tr></thead>
+      <tbody id="ideas"></tbody>
+    </table></div>
+  </section>
+  <section aria-labelledby="order-title">
+    <div class="section-title"><h2 id="order-title">Orders</h2><a href="/trading/orders">Order history &amp; monitoring</a> · <a href="/trading/controls">Order controls</a></div>
+  </section>
+</main>
+</html>

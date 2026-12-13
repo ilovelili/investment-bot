@@ -1,0 +1,8 @@
+*
+!requirements.txt
+!trading/
+!trading/*.py
+!trading/static/
+!trading/static/*
+!scripts/
+!scripts/daily_briefing.py

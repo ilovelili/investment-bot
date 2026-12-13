@@ -1,0 +1,68 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: trading
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:?required}
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?required}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?required}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/10-trading.sh:ro
+      - ./hourly.sql:/docker-entrypoint-initdb.d/30-hourly.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d trading"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+    restart: unless-stopped
+  mcp:
+    build: .
+    command: uvicorn trading.mcp_server:app --host 0.0.0.0 --port 8000
+    ports: ["127.0.0.1:8765:8000"]
+    environment:
+      PGUSER: mcp_service
+      PGPASSWORD: ${MCP_DB_PASSWORD:?required}
+      MCP_TOKEN: ${MCP_TOKEN:?required}
+      APPROVAL_URL: ${APPROVAL_URL:-http://localhost:8766}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  approval:
+    build: .
+    command: uvicorn trading.approval:app --host 0.0.0.0 --port 8000 --no-access-log
+    ports: ["127.0.0.1:8766:8000"]
+    environment:
+      PGUSER: approval_service
+      PGPASSWORD: ${OWNER_DB_PASSWORD:?required}
+      OWNER_USERNAME: "${OWNER_USERNAME:-owner}"
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?required}
+      AUTO_PAPER_ENABLED: "${AUTO_PAPER_ENABLED:-false}"
+      ALPACA_KEY: "${ALPACA_KEY:-}"
+      ALPACA_SECRET: "${ALPACA_SECRET:-}"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  worker:
+    build: .
+    command: python -m trading.worker
+    environment:
+      PGUSER: worker_service
+      PGPASSWORD: ${WORKER_DB_PASSWORD:?required}
+      ALPACA_KEY: ${ALPACA_KEY:?required}
+      ALPACA_SECRET: ${ALPACA_SECRET:?required}
+      SYMBOLS: "${SYMBOLS:-}"
+      MAX_ORDER_USD: "${MAX_ORDER_USD:-}"
+      MAX_DAILY_USD: "${MAX_DAILY_USD:-}"
+      AUTO_PAPER_ENABLED: "${AUTO_PAPER_ENABLED:-false}"
+      MAX_POSITION_USD: "${MAX_POSITION_USD:-}"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  database:

@@ -1,0 +1,3 @@
+name: investment-bot
+runtime: nodejs
+description: Private Automated Trading website on a Tokyo Lightsail instance.

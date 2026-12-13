@@ -1,0 +1,160 @@
+import os
+import unittest
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from alpaca.common.exceptions import APIError
+from requests import HTTPError, Response
+
+from trading import approval, common, hourly
+
+
+def order(symbol, side, quantity, filled, value, *, recycled=0, status="filled", day=date(2026, 12, 10)):
+    return {"symbol": symbol, "side": side, "quantity": Decimal(quantity), "filled_qty": Decimal(filled),
+            "filled_value": Decimal(value), "status": status, "trade_date": day, "recycled": Decimal(recycled),
+            "limit_price": Decimal(100)}
+
+
+class HourlyTests(unittest.TestCase):
+    def test_fresh_crossovers_only(self):
+        self.assertEqual(hourly.crossover([10] * 50 + [11]), "buy")
+        self.assertEqual(hourly.crossover([10] * 50 + [9]), "sell")
+        self.assertIsNone(hourly.crossover([10] * 49 + [11, 11]))
+
+    def test_wallet_reuses_only_filled_proceeds_and_releases_canceled_reservation(self):
+        day = date(2026, 12, 10)
+        sold = order("AAA", "sell", 100, 50, 5000, status="partially_filled")
+        buy = order("BBB", "buy", 60, 0, 0, recycled=5000, status="new")
+        self.assertEqual(hourly.wallet([sold, buy], day)[:2], (0, 2000))
+        buy.update(status="canceled", filled_qty=Decimal(40), filled_value=Decimal(4000))
+        self.assertEqual(hourly.wallet([sold, buy], day)[:2], (1000, 3000))
+
+    def test_month_and_day_limits_overlap_without_resetting_sale_proceeds(self):
+        day = date(2026, 12, 10)
+        rows = [order("AAA", "buy", 93, 93, 9300, day=day - timedelta(days=3)),
+                order("AAA", "sell", 1, 1, 100, day=day - timedelta(days=1))]
+        self.assertEqual(hourly.wallet(rows, day)[:2], (100, 700))
+        self.assertEqual(hourly.wallet(rows, date(2027, 1, 1))[:2], (100, 3000))
+
+    def test_calendar_excludes_short_close_and_incomplete_hour(self):
+        session = SimpleNamespace(open=datetime(2026, 11, 27, 9, 30),
+                                  close=datetime(2026, 11, 27, 13))
+        hours = hourly.completed_hours([session], datetime(2026, 11, 27, 21, tzinfo=UTC))
+        self.assertEqual(len(hours), 3)
+        self.assertEqual(hours[-1].hour, 16)
+
+
+@unittest.skipUnless(os.getenv("TEST_PG") == "1" and os.getenv("PGDATABASE") == "trading_test",
+                     "Requires disposable PostgreSQL")
+class HistoryTests(unittest.TestCase):
+    def test_fill_reconciliation_and_order_history(self):
+        slot = datetime(2026, 12, 9, 15, 30, tzinfo=UTC)
+        with patch.dict(os.environ, {"PGUSER": "worker_service", "PGPASSWORD": "test-db"}), common.connect() as db:
+            db.execute("INSERT INTO hourly_runs VALUES (%s, 'running', 'Evaluating')", (slot,))
+            row = db.execute("""INSERT INTO hourly_orders
+                (client_id, slot, trade_date, symbol, side, quantity, limit_price, recycled, reason)
+                VALUES ('hourly-test', %s, %s, 'ABC', 'buy', 3, 100, 0, '20-hour SMA crossover')
+                RETURNING *""", (slot, slot.date())).fetchone()
+            update = {"client_order_id": "hourly-test", "id": "test-id", "status": "partially_filled",
+                      "filled_qty": "2", "filled_avg_price": "99.40"}
+            hourly.save_order(db, row, update)
+            current = db.execute("SELECT * FROM hourly_orders WHERE client_id='hourly-test'").fetchone()
+            hourly.save_order(db, current, update)
+            self.assertEqual(db.execute("SELECT count(*) AS n FROM hourly_order_events").fetchone()["n"], 1)
+            hourly.sync_snapshot(db, None)
+        with patch.dict(os.environ, {"PGUSER": "approval_service", "PGPASSWORD": "test-db",
+                                     "OWNER_USERNAME": "owner", "OWNER_PASSWORD": "test-owner"}):
+            with TestClient(approval.app) as client:
+                url = "/trading/orders?day=&ticker=ABC&selected=hourly-test"
+                self.assertEqual(client.get(url).status_code, 401)
+                result = client.get(url, auth=("owner", "test-owner"))
+                self.assertEqual(result.status_code, 200)
+                self.assertIn("partially_filled", result.text)
+                self.assertIn("$99.4000", result.text)
+                self.assertIn("20-hour SMA crossover", result.text)
+
+    def test_owner_can_clear_unknown_only_when_alpaca_reports_missing(self):
+        slot = datetime(2026, 12, 8, 15, 30, tzinfo=UTC)
+        with patch.dict(os.environ, {"PGUSER": "worker_service", "PGPASSWORD": "test-db"}), common.connect() as db:
+            db.execute("INSERT INTO hourly_runs VALUES (%s, 'error', 'Timed out')", (slot,))
+            db.execute("""INSERT INTO hourly_orders
+                (client_id, slot, trade_date, symbol, side, quantity, limit_price, recycled, reason)
+                VALUES ('hourly-missing', %s, %s, 'XYZ', 'buy', 3, 100, 0, '20-hour SMA crossover')""",
+                (slot, slot.date()))
+        with patch.dict(os.environ, {"PGUSER": "approval_service", "PGPASSWORD": "test-db",
+                                     "OWNER_USERNAME": "owner", "OWNER_PASSWORD": "test-owner"}):
+            with TestClient(approval.app, follow_redirects=False) as client, patch.object(approval, "PaperBroker") as sdk:
+                url = "/trading/orders/hourly-missing/resolve-missing"
+                auth = ("owner", "test-owner")
+                self.assertEqual(client.post(url, auth=auth, data={"csrf": "invalid"}).status_code, 403)
+                form = {"csrf": approval.token()}
+                self.assertEqual(client.post(url, auth=auth, data=form).status_code, 409)
+                response = Response()
+                response.status_code = 404
+                sdk.return_value.get.side_effect = APIError("not found", HTTPError(response=response))
+                self.assertEqual(client.post(url, auth=auth, data=form).status_code, 303)
+                self.assertEqual(client.post(url, auth=auth, data=form).status_code, 409)
+        with patch.dict(os.environ, {"PGUSER": "postgres", "PGPASSWORD": "test-db"}), common.connect() as db:
+            row = db.execute("SELECT status FROM hourly_orders WHERE client_id='hourly-missing'").fetchone()
+            self.assertEqual(row["status"], "canceled")
+            row = db.execute("SELECT event FROM audit WHERE data->>'client_order_id'='hourly-missing'").fetchone()
+            self.assertEqual(row["event"], "owner_confirmed_missing")
+
+    def test_one_hour_can_submit_multiple_orders_without_exceeding_wallet(self):
+        from unittest.mock import MagicMock
+        from psycopg.types.json import Jsonb
+
+        now = datetime(2026, 12, 10, 16, 31, tzinfo=UTC)
+        day = now.date()
+        today = SimpleNamespace(open=datetime(2026, 12, 10, 9, 30),
+                                close=datetime(2026, 12, 10, 16))
+        dates = [day - timedelta(days=n) for n in range(15, 0, -1)]
+        sessions = [
+            SimpleNamespace(open=datetime(d.year, d.month, d.day, 9, 30),
+                            close=datetime(d.year, d.month, d.day, 16))
+            for d in dates if d.weekday() < 5
+        ] + [today]
+        bar_points = hourly.completed_hours(sessions, now)[-51:]
+        broker = MagicMock()
+        broker.calendar.side_effect = lambda start, end: [today] if start == end else sessions
+        broker_data = {
+            "clock": {"is_open": True, "timestamp": now.isoformat(),
+                      "next_close": "2026-12-10T21:00:00Z"},
+            "positions": [], "orders": [],
+            "account": {"cash": "100000", "buying_power": "100000",
+                        "trading_blocked": False, "account_blocked": False},
+        }
+        broker.get.side_effect = lambda resource, **params: broker_data[resource]
+        price = {"AAA": 1400, "BBB": 1500}
+        broker.quotes.side_effect = lambda symbols: {
+            s: {"bid": price[s] - 1, "ask": price[s], "timestamp": now.isoformat()} for s in symbols
+        }
+        broker.half_hour_bars.return_value = {
+            s: [SimpleNamespace(timestamp=start + offset, close=101 if start == bar_points[-1] else 100)
+                for start in bar_points for offset in (timedelta(), hourly.HALF_HOUR)]
+            for s in price
+        }
+        broker.submit.side_effect = lambda order: {
+            "client_order_id": order["id"], "id": order["id"], "status": "new", "filled_qty": "0",
+        }
+        bar = {"close": 101, "open": 101, "high": 102, "low": 100, "volume": 200}
+        brief = {"session_date_et": "2026-12-09", "feed": "Alpaca IEX",
+                 "ranked": [{"symbol": s, "recent_bars": [dict(bar, close=100), bar]} for s in price]}
+        with patch.dict(os.environ, {"PGUSER": "worker_service", "PGPASSWORD": "test-db"}), common.connect() as db:
+            db.autocommit = True
+            db.execute("UPDATE controls SET paused=false WHERE id=1")
+            db.execute("INSERT INTO snapshots (name, data, refreshed_at) VALUES ('market_brief', %s, %s)",
+                       (Jsonb(brief), now))
+            with patch.object(hourly, "datetime", wraps=datetime) as wall, patch.object(
+                hourly, "recent", wraps=lambda at, age, _now=None: common.recent(at, age, now)
+            ):
+                wall.now.return_value = now
+                hourly.monitor(db, broker)
+                hourly.monitor(db, broker)
+            self.assertEqual(broker.submit.call_count, 2)
+            orders = db.execute("SELECT * FROM hourly_orders WHERE slot=%s",
+                                (bar_points[-1] + hourly.HOUR,)).fetchall()
+            self.assertEqual(hourly.wallet(orders, day)[:2], (0, 100))

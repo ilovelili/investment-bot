@@ -1,0 +1,9 @@
+{
+  "name": "investment-bot-infra",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "@pulumi/aws": "^7.0.0",
+    "@pulumi/pulumi": "^3.0.0"
+  }
+}

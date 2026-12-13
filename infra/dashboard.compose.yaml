@@ -1,0 +1,15 @@
+name: investment-dashboard
+services:
+  https:
+    image: caddy:2.11-alpine
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      DASHBOARD_IP: "${DASHBOARD_IP:?required}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

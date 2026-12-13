@@ -1,0 +1,49 @@
+{
+	admin off
+	default_sni {$DASHBOARD_IP}
+}
+
+https://{$DASHBOARD_IP} {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+
+	@root {
+		method GET HEAD
+		path /
+	}
+	redir @root /trading/orders 302
+
+	@dashboard {
+		method GET HEAD
+		path /trading /trading/orders /trading/controls /api/trading-overview /api/portfolio-history /assets/trading.css /assets/trading.js /assets/pnl.js
+	}
+	handle @dashboard {
+		reverse_proxy 127.0.0.1:8766 {
+			header_up X-Dashboard-Client {remote_host}
+		}
+	}
+
+	@orderControls {
+		method POST
+		path /trading/controls/pause /trading/controls/resume
+	}
+	handle @orderControls {
+		reverse_proxy 127.0.0.1:8766 {
+			header_up X-Dashboard-Client {remote_host}
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}
