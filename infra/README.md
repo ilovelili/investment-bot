@@ -43,8 +43,21 @@ proxy’s Docker volumes to retain its ACME account and certificates.
 ## Website
 
 The server runs this project's Docker Compose stack in `~/investment-bot`.
-Deploy source changes over SSH from the workspace. Keep the runtime `.env`
+GitHub Actions deploys dashboard code on pushes to `main`. Keep the runtime `.env`
 private; use no build arguments or Pulumi stack outputs for broker credentials.
+
+The GitHub-hosted test job runs the full suite with a disposable PostgreSQL
+container. After it passes, a repository-scoped runner on Lightsail with the
+`tokyo-dashboard` label rebuilds the dashboard, checks authenticated endpoints,
+and restores the previous image if verification fails. The runner connects
+outbound to GitHub, so Actions needs no SSH key or inbound firewall exception.
+Keep this repository private and give workflow write access only to trusted
+maintainers. The runner runs as the instance’s `ubuntu` user, which has Docker
+access.
+
+This workflow updates the dashboard container. Apply database migrations,
+worker updates, MCP and proxy changes separately. Run infrastructure changes
+through Pulumi as described above.
 
 Use the SSH host key already recorded in the private state directory:
 
