@@ -3,7 +3,7 @@ import unittest
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 from alpaca.common.exceptions import APIError
@@ -103,8 +103,23 @@ class HistoryTests(unittest.TestCase):
             row = db.execute("SELECT event FROM audit WHERE data->>'client_order_id'='hourly-missing'").fetchone()
             self.assertEqual(row["event"], "owner_confirmed_missing")
 
+    def test_rate_limited_submission_releases_wallet_reservation(self):
+        slot = datetime(2026, 12, 7, 15, 30, tzinfo=UTC)
+        broker = MagicMock()
+        response = Response()
+        response.status_code = 429
+        broker.submit.side_effect = APIError("rate limited", HTTPError(response=response))
+        with patch.dict(os.environ, {"PGUSER": "worker_service", "PGPASSWORD": "test-db"}), common.connect() as db:
+            db.autocommit = True
+            db.execute("UPDATE controls SET paused=false WHERE id=1")
+            db.execute("INSERT INTO hourly_runs VALUES (%s, 'running', 'Checking signals')", (slot,))
+            result = hourly.submit(db, broker, slot, slot.date(), "ABC", "buy", Decimal(100), Decimal(3), Decimal(0))
+            self.assertEqual(result, "rate_limited")
+            rows = db.execute("SELECT * FROM hourly_orders WHERE slot=%s", (slot,)).fetchall()
+            self.assertEqual(rows[0]["status"], "rejected")
+            self.assertEqual(hourly.wallet(rows, slot.date())[:2], (0, 3000))
+
     def test_one_hour_can_submit_multiple_orders_without_exceeding_wallet(self):
-        from unittest.mock import MagicMock
         from psycopg.types.json import Jsonb
 
         now = datetime(2026, 12, 10, 16, 31, tzinfo=UTC)
@@ -124,11 +139,14 @@ class HistoryTests(unittest.TestCase):
             "clock": {"is_open": True, "timestamp": now.isoformat(),
                       "next_close": "2026-12-10T21:00:00Z"},
             "positions": [], "orders": [],
+            "assets/AAA": {"tradable": True, "status": "active", "class": "us_equity"},
+            "assets/BBB": {"tradable": True, "status": "active", "class": "us_equity"},
+            "assets/CCC": {"tradable": False, "status": "active", "class": "us_equity"},
             "account": {"cash": "100000", "buying_power": "100000",
                         "trading_blocked": False, "account_blocked": False},
         }
         broker.get.side_effect = lambda resource, **params: broker_data[resource]
-        price = {"AAA": 1400, "BBB": 1500}
+        price = {"AAA": 1400, "BBB": 1500, "CCC": 10}
         broker.quotes.side_effect = lambda symbols: {
             s: {"bid": price[s] - 1, "ask": price[s], "timestamp": now.isoformat()} for s in symbols
         }
@@ -158,3 +176,7 @@ class HistoryTests(unittest.TestCase):
             orders = db.execute("SELECT * FROM hourly_orders WHERE slot=%s",
                                 (bar_points[-1] + hourly.HOUR,)).fetchall()
             self.assertEqual(hourly.wallet(orders, day)[:2], (0, 100))
+            self.assertEqual({order["symbol"] for order in orders}, {"AAA", "BBB"})
+            run = db.execute("SELECT detail FROM hourly_runs WHERE slot=%s",
+                             (bar_points[-1] + hourly.HOUR,)).fetchone()
+            self.assertIn("1 unavailable or ineligible assets skipped", run["detail"])

@@ -16,7 +16,9 @@ EXCHANGE_TZ = ZoneInfo("America/New_York")
 
 
 def definite_order_rejection(error):
-    # Alpaca can return a validation error when a client order ID already exists.
+    if error.status_code == 429:
+        return True
+    # An Alpaca validation error can mean the client order ID already exists.
     message = str(error).lower().replace("_", " ")
     return (error.status_code in (400, 401, 403, 404, 422)
             and not any(term in message for term in ("client order id", "duplicate", "already exists")))

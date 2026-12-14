@@ -92,7 +92,7 @@ class Tests(unittest.TestCase):
             (403, "insufficient buying power", True),
             (422, "invalid limit price", True),
             (422, "client_order_id must be unique", False),
-            (429, "rate limited", False),
+            (429, "rate limited", True),
             (503, "unavailable", False),
         ]:
             response = Response()

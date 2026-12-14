@@ -131,14 +131,14 @@ def submit(db, broker, slot, day, symbol, side, price, quantity, recycled):
     reason = f"20-hour SMA crossed {'above' if side == 'buy' else 'below'} the 50-hour SMA."
     with db.transaction():
         if db.execute("SELECT paused FROM controls WHERE id=1 FOR UPDATE").fetchone()["paused"]:
-            return False
+            return "skipped"
         row = db.execute("""INSERT INTO hourly_orders
             (client_id, slot, trade_date, symbol, side, limit_price, quantity, recycled, reason)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT DO NOTHING RETURNING *""",
             (order_id, slot, day, symbol, side, price, quantity, recycled, reason)).fetchone()
         if not row:
-            return False
+            return "skipped"
         db.execute("""INSERT INTO hourly_order_events (client_id, status, filled_qty, filled_value)
                       VALUES (%s,'submission_unknown',0,0)""", (order_id,))
     with db.transaction():
@@ -146,10 +146,10 @@ def submit(db, broker, slot, day, symbol, side, price, quantity, recycled):
         paused = db.execute("SELECT paused FROM controls WHERE id=1").fetchone()["paused"]
         row = db.execute("SELECT * FROM hourly_orders WHERE client_id=%s", (order_id,)).fetchone()
         if row["status"] != "submission_unknown":
-            return False
+            return "skipped"
         if paused:
             save_order(db, row, {"client_order_id": order_id, "status": "canceled", "id": None, "filled_qty": 0})
-            return False
+            return "skipped"
         try:
             result = broker.submit({
                 "id": order_id, "symbol": symbol, "side": side,
@@ -160,9 +160,9 @@ def submit(db, broker, slot, day, symbol, side, price, quantity, recycled):
                 raise
             save_order(db, row, {"client_order_id": order_id, "status": "rejected", "id": None, "filled_qty": 0})
             audit(db, "hourly_broker_rejected", client_order_id=order_id, http_status=error.status_code)
-            return False
+            return "rate_limited" if error.status_code == 429 else "rejected"
         save_order(db, row, result)
-    return True
+    return "submitted"
 
 
 def monitor(db, broker):
@@ -219,7 +219,20 @@ def evaluate(db, broker, day, slot, now):
     if not complete:
         run_status(db, slot, "skipped", "No symbols had 51 complete hourly bars")
         return
+    signal_count = len(signals)
+    for symbol in list(signals):
+        try:
+            asset = broker.get("assets/" + symbol)
+        except APIError as error:
+            if error.status_code != 404:
+                raise
+            del signals[symbol]
+            continue
+        if not asset["tradable"] or asset["status"] != "active" or asset["class"] != "us_equity":
+            del signals[symbol]
+    unavailable = signal_count - len(signals)
     count = 0
+    limited = False
     remaining_buys = sum(side == "buy" for side in signals.values())
     for symbol in sorted(signals, key=lambda s: (signals[s] != "sell", s)):
         side = signals[symbol]
@@ -262,5 +275,14 @@ def evaluate(db, broker, day, slot, now):
             quantity = actual
         if quantity > 0 and recent(timestamp(quote["timestamp"]), QUOTE_MAX_AGE):
             reuse = min(recycled, quantity * price) if side == "buy" else Decimal(0)
-            count += submit(db, broker, slot, day, symbol, side, price, quantity, reuse)
-    run_status(db, slot, "completed", f"{len(signals)} crossover signals, {count} orders submitted")
+            result = submit(db, broker, slot, day, symbol, side, price, quantity, reuse)
+            if result == "rate_limited":
+                limited = True
+                break
+            count += result == "submitted"
+    detail = f"{signal_count} crossover signals, {count} orders submitted"
+    if unavailable:
+        detail += f", {unavailable} unavailable or ineligible assets skipped"
+    if limited:
+        detail += ". Alpaca rate-limited an order. Remaining signals were skipped this hour."
+    run_status(db, slot, "completed", detail)
