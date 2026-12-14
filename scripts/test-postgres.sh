@@ -17,4 +17,4 @@ for ((attempt = 0; attempt < 30; attempt++)); do
 done
 address=$(docker port "$container" 5432/tcp)
 TEST_PG=1 PGDATABASE=trading_test PGHOST=127.0.0.1 PGPORT="${address##*:}" \
-  python -m unittest discover -s tests -v
+  uv run --locked python -m unittest discover -s tests -v

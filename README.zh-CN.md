@@ -20,7 +20,7 @@
 
 ## 每日股票简报
 
-交易进程根据最近一个已结束交易时段的IEX成交量，对最多100只纽约证券交易所上市股票进行排名。排名反映IEX的数据覆盖范围。运行 `python -m scripts.daily_briefing` 可查看带有触发条件的美元价格区间、公司信息和近期新闻。网站使用同样的价格解读和新闻筛选。公司名称来自Alpaca。
+交易进程根据最近一个已结束交易时段的IEX成交量，对最多100只纽约证券交易所上市股票进行排名。排名反映IEX的数据覆盖范围。运行 `uv run --locked python -m scripts.daily_briefing` 可查看带有触发条件的美元价格区间、公司信息和近期新闻。网站使用同样的价格解读和新闻筛选。公司名称来自Alpaca。
 
 仅用于研究时，配置Alpaca模拟交易API凭证，将 `SYMBOLS` 留空，并设置 `AUTO_PAPER_ENABLED=false`。此模式会读取市场数据以及模拟账户的持仓。若使用由所有者逐笔审批的订单提案流程，请配置股票代码白名单和三个美元限额。
 
@@ -50,6 +50,6 @@ docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d trading < hourl
 
 ## 测试
 
-在Python环境中安装 `requirements.txt` 的依赖，然后在仓库根目录运行 `python -m unittest discover -s tests -v`。数据库集成测试需要使用 `init-db.sh` 和 `hourly.sql` 初始化独立的 `trading_test` 数据库，并将测试密码设为 `test-db`。设置 `TEST_PG=1`、`PGDATABASE=trading_test`，以及测试PostgreSQL的主机和端口。测试使用模拟券商，并在测试之间清理该数据库的表。
+安装 uv 后，在仓库根目录运行 `uv sync --locked` 和 `uv run --locked python -m unittest discover -s tests -v`。要在一次性 PostgreSQL 容器中运行完整测试，请执行 `bash scripts/test-postgres.sh`。使用 `uv add` 或 `uv remove` 修改依赖，并同时提交 `pyproject.toml` 和 `uv.lock`。数据库集成测试需要使用 `init-db.sh` 和 `hourly.sql` 初始化独立的 `trading_test` 数据库，并将测试密码设为 `test-db`。设置 `TEST_PG=1`、`PGDATABASE=trading_test`，以及测试PostgreSQL的主机和端口。测试使用模拟券商，并在测试之间清理该数据库的表。
 
 [Alpaca订单指南](https://docs.alpaca.markets/us/docs/working-with-orders) · [Alpaca最新报价API](https://docs.alpaca.markets/us/reference/stocklatestquotes-1)

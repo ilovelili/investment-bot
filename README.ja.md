@@ -20,7 +20,7 @@
 
 ## 日次株式ブリーフィング
 
-ワーカーは、直近の終了済み取引セッションのIEX出来高に基づき、NYSE上場銘柄を最大100件まで順位付けします。ランキングはIEXがカバーする取引に基づきます。`python -m scripts.daily_briefing` を実行すると、条件付きの米ドル建て価格水準、企業情報、最近のニュースが表示されます。ウェブサイトでも同じ価格の解説とニュースを使います。企業名の取得元はAlpacaです。
+ワーカーは、直近の終了済み取引セッションのIEX出来高に基づき、NYSE上場銘柄を最大100件まで順位付けします。ランキングはIEXがカバーする取引に基づきます。`uv run --locked python -m scripts.daily_briefing` を実行すると、条件付きの米ドル建て価格水準、企業情報、最近のニュースが表示されます。ウェブサイトでも同じ価格の解説とニュースを使います。企業名の取得元はAlpacaです。
 
 調査だけを行う場合は、Alpacaのペーパー取引API認証情報を設定し、`SYMBOLS` を空にして `AUTO_PAPER_ENABLED=false` にします。この設定では市場データとペーパー口座の保有状況を取得します。オーナーが個別に承認する注文提案を使う場合は、対象銘柄リストと3つの米ドル建て上限額を設定してください。
 
@@ -50,6 +50,6 @@ Alpacaへの接続エラーは `docker compose logs worker` で確認できま�
 
 ## テスト
 
-Python環境に `requirements.txt` の依存関係をインストールし、リポジトリのルートで `python -m unittest discover -s tests -v` を実行します。データベース統合テストには、`init-db.sh` と `hourly.sql` で初期化した独立した `trading_test` データベースを使います。テスト用パスワードは `test-db` です。`TEST_PG=1`、`PGDATABASE=trading_test`、テスト用PostgreSQLのホストとポートを設定します。テストはシミュレーション用の証券会社を使い、テスト間で当該データベースのテーブルを初期化します。
+uvをインストールし、リポジトリのルートで `uv sync --locked` と `uv run --locked python -m unittest discover -s tests -v` を実行します。使い捨てのPostgreSQLコンテナで全テストを実行するには `bash scripts/test-postgres.sh` を使います。依存関係は `uv add` や `uv remove` で変更し、`pyproject.toml` と `uv.lock` を一緒にコミットします。データベース統合テストには、`init-db.sh` と `hourly.sql` で初期化した独立した `trading_test` データベースを使います。テスト用パスワードは `test-db` です。`TEST_PG=1`、`PGDATABASE=trading_test`、テスト用PostgreSQLのホストとポートを設定します。テストはシミュレーション用の証券会社を使い、テスト間で当該データベースのテーブルを初期化します。
 
 [Alpacaの注文ガイド](https://docs.alpaca.markets/us/docs/working-with-orders) · [Alpacaの最新気配値API](https://docs.alpaca.markets/us/reference/stocklatestquotes-1)

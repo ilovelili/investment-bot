@@ -36,7 +36,7 @@ manage order review through the website.
 
 The worker ranks up to 100 NYSE-listed equities by shares traded on the IEX
 feed in the latest completed session. The ranking reflects IEX coverage.
-Run `python -m scripts.daily_briefing` to print the briefing with conditional
+Run `uv run --locked python -m scripts.daily_briefing` to print the briefing with conditional
 USD price levels, company profiles, and recent news. The website uses the same
 price explanations and news selection. Company names come from Alpaca.
 
@@ -103,8 +103,12 @@ Paper is the only implemented execution target.
 
 ## Tests
 
-Install `requirements.txt` into a Python environment and run
-`python -m unittest discover -s tests -v` from the repository root. For the database integration tests, initialize an
+Use `uv add` or `uv remove` to change dependencies, and commit `pyproject.toml` and `uv.lock` together.
+
+Install uv, run `uv sync --locked`, then run
+`uv run --locked python -m unittest discover -s tests -v` from the repository root.
+To run the full suite in a disposable PostgreSQL container, run
+`bash scripts/test-postgres.sh`. To set up the integration database manually, initialize an
 isolated database named `trading_test` with `init-db.sh` and `hourly.sql`. Use `test-db` for its
 test passwords. Set `TEST_PG=1`, `PGDATABASE=trading_test`, and the PostgreSQL
 host and port for the test instance. The suite clears tables in that database
