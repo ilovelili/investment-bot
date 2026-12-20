@@ -137,6 +137,7 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
                   selected: str = "", before: str = ""):
     from datetime import datetime
     from trading.hourly import wallet
+    from trading.portfolio_history import position_details, realized_pnl
     from trading.alpaca import EXCHANGE_TZ
 
     try:
@@ -159,7 +160,8 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
         ).fetchall()
         runs = db.execute("SELECT * FROM hourly_runs ORDER BY slot DESC LIMIT 10").fetchall()
         sync = db.execute("SELECT data FROM snapshots WHERE name='hourly_sync'").fetchone()
-        ledger = db.execute("SELECT * FROM hourly_orders").fetchall()
+        ledger = db.execute("SELECT * FROM hourly_orders ORDER BY submitted_at, client_id").fetchall()
+        portfolio = db.execute("SELECT data, refreshed_at FROM snapshots WHERE name='portfolio'").fetchone()
         events = db.execute("""SELECT * FROM hourly_order_events WHERE client_id = %s
                                ORDER BY observed_at""", (selected,)).fetchall() if selected else []
         detail = next((row for row in ledger if row["client_id"] == selected), None)
@@ -176,6 +178,34 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
 
     def cell(value):
         return f"<td>{escape(str(value))}</td>"
+
+    def money(value, signed=False):
+        if value is None:
+            return "Unavailable"
+        sign = "-" if value < 0 else "+" if signed and value > 0 else ""
+        return f"{sign}${abs(value):,.2f}"
+
+    def pnl_color(value):
+        return "buy" if value is not None and value > 0 else "sell" if value is not None and value < 0 else ""
+
+    realized = realized_pnl(ledger)
+    positions = position_details(portfolio["data"]["positions"]) if portfolio else []
+    unrealized = sum(position["pnl"] for position in positions) if portfolio else None
+    holdings_rows = []
+    for position in sorted(positions, key=lambda row: row["symbol"]):
+        pnl = position["pnl"]
+        return_pct = position["return_pct"]
+        performance = money(pnl, signed=True)
+        if return_pct is not None:
+            performance += f" ({return_pct:+.2f}%)"
+        holdings_rows.append(
+            f'<tr><th scope="row">{escape(position["symbol"])}</th>'
+            + "".join(map(cell, (f'{position["quantity"]:g}', money(position["entry"]),
+                                 money(position["price"]), money(position["market_value"]))))
+            + f'<td class="{pnl_color(pnl)}">{escape(performance)}</td></tr>'
+        )
+    holdings_empty = "No current holdings." if portfolio else "Waiting for an Alpaca portfolio snapshot."
+    holdings_asof = jst(portfolio["refreshed_at"]) if portfolio else "Unavailable"
 
     order_rows = []
     for row in rows[:100]:
@@ -212,6 +242,20 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
           <div><dt>Last successful Alpaca sync</dt><dd class="console-time">{sync_label}</dd></div>
         </dl>
         {f'<p class="console-error">{escape(sync_error)}</p>' if sync_error else ""}
+        <dl class="console-metrics pnl-metrics">
+          <div><dt>Realized P&amp;L · bot lifetime</dt><dd class="{pnl_color(realized)}">{money(realized, signed=True)}</dd>
+            <small>From filled hourly orders, average entry cost.</small></div>
+          <div><dt>Unrealized P&amp;L · current account</dt><dd class="{pnl_color(unrealized)}">{money(unrealized, signed=True)}</dd>
+            <small>Open Alpaca holdings · {holdings_asof}</small></div>
+        </dl>
+        <section class="console-panel" aria-labelledby="holdings-title">
+          <h2 id="holdings-title">Current holdings</h2>
+          <p>Alpaca Paper · USD · {holdings_asof}</p>
+          <div class="table-wrap"><table><thead><tr><th>Ticker</th><th>Shares</th>
+            <th>Average entry</th><th>Latest price</th><th>Market value</th><th>Unrealized P&amp;L</th>
+          </tr></thead><tbody>{"".join(holdings_rows) or f'<tr><td class="console-empty" colspan="6">{holdings_empty}</td></tr>'}
+          </tbody></table></div>
+        </section>
         <section class="console-panel pnl-panel" aria-labelledby="pnl-title">
           <header class="pnl-header">
             <div><h2 id="pnl-title">Account P&amp;L</h2><p>Alpaca Paper · Change over selected range · USD</p></div>

@@ -1,7 +1,8 @@
 import unittest
 from types import SimpleNamespace
+from decimal import Decimal
 
-from trading.portfolio_history import pnl_points
+from trading.portfolio_history import pnl_points, position_details, realized_pnl
 
 
 class PortfolioHistoryTests(unittest.TestCase):
@@ -15,3 +16,20 @@ class PortfolioHistoryTests(unittest.TestCase):
         self.assertEqual([point["time"] for point in points], [20, 30, 40])
         self.assertEqual([point["pnl"] for point in points], [0, 5, 7])
         self.assertEqual(points[-1]["return_pct"], 7)
+
+    def test_realized_and_unrealized_pnl_use_separate_cost_basis(self):
+        orders = [
+            {"symbol": "ABC", "side": "buy", "filled_qty": 2, "filled_value": 20},
+            {"symbol": "ABC", "side": "buy", "filled_qty": 2, "filled_value": 24},
+            {"symbol": "ABC", "side": "sell", "filled_qty": 1, "filled_value": 13},
+            {"symbol": "ABC", "side": "sell", "filled_qty": 0, "filled_value": 0},
+        ]
+        self.assertEqual(realized_pnl(orders), Decimal("2"))
+        self.assertIsNone(realized_pnl(orders[2:]))
+        holdings = position_details([
+            {"symbol": "ABC", "qty": "3", "avg_entry_price": "11", "market_value": "36"},
+            {"symbol": "XYZ", "qty": "0", "avg_entry_price": "0", "market_value": "0"},
+        ])
+        self.assertEqual(len(holdings), 1)
+        self.assertEqual(holdings[0]["price"], Decimal("12"))
+        self.assertEqual(holdings[0]["pnl"], Decimal("3"))

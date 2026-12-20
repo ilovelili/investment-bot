@@ -1,5 +1,6 @@
 """Build a window-relative P&L series from Alpaca Paper portfolio history."""
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from functools import lru_cache
 from threading import Lock
 
@@ -16,6 +17,52 @@ PERIODS = {
 }
 TRANSFERS = ("CSD", "CSW")
 history_lock = Lock()
+
+
+
+def realized_pnl(orders):
+    """Realized gain from hourly bot fills using weighted-average entry cost."""
+    balances = {}
+    realized = Decimal(0)
+    for order in orders:
+        quantity = decimal(order["filled_qty"])
+        if not quantity:
+            continue
+        value = decimal(order["filled_value"])
+        symbol = order["symbol"]
+        held, cost = balances.get(symbol, (Decimal(0), Decimal(0)))
+        if order["side"] == "buy":
+            balances[symbol] = held + quantity, cost + value
+        else:
+            if quantity > held:
+                return None  # Missing historical cost basis.
+            sold_cost = cost if quantity == held else cost * quantity / held
+            realized += value - sold_cost
+            balances[symbol] = held - quantity, cost - sold_cost
+    return realized
+
+
+def position_details(positions):
+    """Value current account holdings using the worker's Alpaca snapshot."""
+    details = []
+    for position in positions:
+        quantity = decimal(position["qty"])
+        if not quantity:
+            continue
+        entry = decimal(position["avg_entry_price"])
+        value = decimal(position["market_value"])
+        cost = quantity * entry
+        pnl = value - cost
+        details.append({
+            "symbol": position["symbol"],
+            "quantity": quantity,
+            "entry": entry,
+            "price": value / quantity,
+            "market_value": value,
+            "pnl": pnl,
+            "return_pct": pnl / abs(cost) * 100 if cost else None,
+        })
+    return details
 
 
 def pnl_points(history):
