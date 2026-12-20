@@ -237,16 +237,21 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
     sync_error = sync.get("error")
     return page("Order History & Monitoring", f"""
         <dl class="console-metrics">
-          <div><dt>Reusable proceeds</dt><dd>${proceeds:,.2f}</dd></div>
-          <div><dt>Remaining wallet today</dt><dd>${capacity:,.2f}</dd></div>
-          <div><dt>Last successful Alpaca sync</dt><dd class="console-time">{sync_label}</dd></div>
+          <div tabindex="0" aria-describedby="help-proceeds"><dt>Reusable proceeds</dt><dd>${proceeds:,.2f}</dd>
+            <dd id="help-proceeds" class="metric-tooltip" role="tooltip">Money from completed sales of stocks bought by the bot that is still available to reinvest. It is used ahead of the daily and monthly wallet limits.</dd></div>
+          <div tabindex="0" aria-describedby="help-wallet"><dt>Remaining wallet today</dt><dd>${capacity:,.2f}</dd>
+            <dd id="help-wallet" class="metric-tooltip" role="tooltip">How much new money the bot can spend today, after accounting for purchases and pending orders. It is limited to the smaller of the remaining $3,000 daily and $10,000 monthly allowances.</dd></div>
+          <div tabindex="0" aria-describedby="help-sync"><dt>Last successful Alpaca sync</dt><dd class="console-time">{sync_label}</dd>
+            <dd id="help-sync" class="metric-tooltip" role="tooltip">The most recent time the worker successfully checked the status of its orders with Alpaca, shown in Japan Standard Time.</dd></div>
         </dl>
         {f'<p class="console-error">{escape(sync_error)}</p>' if sync_error else ""}
         <dl class="console-metrics pnl-metrics">
-          <div><dt>Realized P&amp;L · bot lifetime</dt><dd class="{pnl_color(realized)}">{money(realized, signed=True)}</dd>
-            <small>From filled hourly orders, average entry cost.</small></div>
-          <div><dt>Unrealized P&amp;L · current account</dt><dd class="{pnl_color(unrealized)}">{money(unrealized, signed=True)}</dd>
-            <small>Open Alpaca holdings · {holdings_asof}</small></div>
+          <div tabindex="0" aria-describedby="help-realized"><dt>Realized P&amp;L · bot lifetime</dt><dd class="{pnl_color(realized)}">{money(realized, signed=True)}</dd>
+            <small>From filled hourly orders, average entry cost.</small>
+            <dd id="help-realized" class="metric-tooltip" role="tooltip">Profit or loss the bot has locked in by selling shares, calculated from the sale proceeds minus the average cost of those shares since the first recorded trade.</dd></div>
+          <div tabindex="0" aria-describedby="help-unrealized"><dt>Unrealized P&amp;L · current account</dt><dd class="{pnl_color(unrealized)}">{money(unrealized, signed=True)}</dd>
+            <small>Open Alpaca holdings · {holdings_asof}</small>
+            <dd id="help-unrealized" class="metric-tooltip" role="tooltip">The current profit or loss on shares still held in your Alpaca account, calculated from their market value and entry cost. It changes with market prices until you sell.</dd></div>
         </dl>
         <section class="console-panel" aria-labelledby="holdings-title">
           <h2 id="holdings-title">Current holdings</h2>
