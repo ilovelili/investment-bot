@@ -214,12 +214,12 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
         {f'<p class="console-error">{escape(sync_error)}</p>' if sync_error else ""}
         <section class="console-panel pnl-panel" aria-labelledby="pnl-title">
           <header class="pnl-header">
-            <div><h2 id="pnl-title">Account P&amp;L</h2><p>Alpaca Paper · USD</p></div>
+            <div><h2 id="pnl-title">Account P&amp;L</h2><p>Alpaca Paper · Change over selected range · USD</p></div>
             <div class="pnl-settings">
               <div id="pnl-periods" role="group" aria-label="Time range">
                 <button type="button" data-period="1h" aria-pressed="false">1H</button>
-                <button type="button" data-period="1d" aria-pressed="true">1D</button>
-                <button type="button" data-period="1w" aria-pressed="false">1W</button>
+                <button type="button" data-period="1d" aria-pressed="false">1D</button>
+                <button type="button" data-period="1w" aria-pressed="true">1W</button>
                 <button type="button" data-period="1m" aria-pressed="false">1M</button>
               </div>
               <label for="pnl-interval">Interval</label>

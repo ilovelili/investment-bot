@@ -4,6 +4,7 @@ const intervals = {
   "1w": ["1H", "15Min", "1D"],
   "1m": ["1D"],
 };
+const rangeLabels = {"1h": "Last hour", "1d": "Last 24 hours", "1w": "Last 7 days", "1m": "Last 30 days"};
 const labels = { "1Min": "1 minute", "5Min": "5 minutes", "15Min": "15 minutes", "1H": "1 hour", "1D": "1 day" };
 const periods = document.querySelector("#pnl-periods");
 const interval = document.querySelector("#pnl-interval");
@@ -18,7 +19,7 @@ const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD",
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const pct = new Intl.NumberFormat("en-US", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 2 });
 const context = chart.getContext("2d");
-let range = "1d";
+let range = "1w";
 let points = [];
 let request = 0;
 let xPosition;
@@ -100,8 +101,11 @@ async function load(announce = false) {
     }
     summary.className = latest.pnl > 0 ? "buy" : latest.pnl < 0 ? "sell" : "";
     summary.textContent = usd.format(latest.pnl) + " (" + pct.format(latest.return_pct / 100) + ")";
-    windowLabel.textContent = time(points[0]) + " – " + time(latest) +
+    windowLabel.textContent = rangeLabels[range] + " · " + time(points[0]) + " – " + time(latest) +
       " JST · Latest equity " + money.format(latest.equity);
+    if (points.every(point => point.pnl === 0)) {
+      windowLabel.textContent += " · No P&L change during this range.";
+    }
     chart.setAttribute("aria-label", `Account P&L chart. ${summary.textContent}. ${windowLabel.textContent}`);
     draw();
   } catch {
