@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import os
 from collections import OrderedDict
@@ -28,6 +29,7 @@ from trading.mcp_server import shortlist_market_brief
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 basic = HTTPBasic()
 static = Path(__file__).with_name("static")
+stylesheet_version = hashlib.sha256((static / "trading.css").read_bytes()).hexdigest()[:12]
 app.mount("/assets", StaticFiles(directory=static), name="trading-assets")
 
 
@@ -89,7 +91,7 @@ def page(title, body, *, pnl_chart=False):
         f"""<!doctype html><html lang="en"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{title}</title>
-        <link rel="stylesheet" href="/assets/trading.css">
+        <link rel="stylesheet" href="/assets/trading.css?v={stylesheet_version}">
         <main class="order-console">
           <nav aria-label="Trading">
             <a href="/trading" class="console-home">Automated Trading</a>
@@ -237,15 +239,15 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
     sync_error = sync.get("error")
     return page("Order History & Monitoring", f"""
         <dl class="console-metrics">
-          <div title="Money from completed sales of stocks bought by the bot that is still available to reinvest. It is used ahead of the daily and monthly wallet limits."><dt>Reusable proceeds</dt><dd>${proceeds:,.2f}</dd></div>
-          <div title="How much new money the bot can spend today, after accounting for purchases and pending orders. It is limited to the smaller of the remaining $3,000 daily and $10,000 monthly allowances."><dt>Remaining wallet today</dt><dd>${capacity:,.2f}</dd></div>
-          <div title="The most recent time the worker successfully checked the status of its orders with Alpaca, shown in Japan Standard Time."><dt>Last successful Alpaca sync</dt><dd class="console-time">{sync_label}</dd></div>
+          <div tabindex="0" aria-description="Money from completed sales of stocks bought by the bot that is still available to reinvest. It is used ahead of the daily and monthly wallet limits." data-tooltip="Money from completed sales of stocks bought by the bot that is still available to reinvest. It is used ahead of the daily and monthly wallet limits."><dt>Reusable proceeds</dt><dd>${proceeds:,.2f}</dd></div>
+          <div tabindex="0" aria-description="How much new money the bot can spend today, after accounting for purchases and pending orders. It is limited to the smaller of the remaining $3,000 daily and $10,000 monthly allowances." data-tooltip="How much new money the bot can spend today, after accounting for purchases and pending orders. It is limited to the smaller of the remaining $3,000 daily and $10,000 monthly allowances."><dt>Remaining wallet today</dt><dd>${capacity:,.2f}</dd></div>
+          <div tabindex="0" aria-description="The most recent time the worker successfully checked the status of its orders with Alpaca, shown in Japan Standard Time." data-tooltip="The most recent time the worker successfully checked the status of its orders with Alpaca, shown in Japan Standard Time."><dt>Last successful Alpaca sync</dt><dd class="console-time">{sync_label}</dd></div>
         </dl>
         {f'<p class="console-error">{escape(sync_error)}</p>' if sync_error else ""}
         <dl class="console-metrics pnl-metrics">
-          <div title="Profit or loss the bot has locked in by selling shares, calculated from the sale proceeds minus the average cost of those shares since the first recorded trade."><dt>Realized P&amp;L · bot lifetime</dt><dd class="{pnl_color(realized)}">{money(realized, signed=True)}</dd>
+          <div tabindex="0" aria-description="Profit or loss the bot has locked in by selling shares, calculated from the sale proceeds minus the average cost of those shares since the first recorded trade." data-tooltip="Profit or loss the bot has locked in by selling shares, calculated from the sale proceeds minus the average cost of those shares since the first recorded trade."><dt>Realized P&amp;L · bot lifetime</dt><dd class="{pnl_color(realized)}">{money(realized, signed=True)}</dd>
             <small>From filled hourly orders, average entry cost.</small></div>
-          <div title="The current profit or loss on shares still held in your Alpaca account, calculated from their market value and entry cost. It changes with market prices until you sell."><dt>Unrealized P&amp;L · current account</dt><dd class="{pnl_color(unrealized)}">{money(unrealized, signed=True)}</dd>
+          <div tabindex="0" aria-description="The current profit or loss on shares still held in your Alpaca account, calculated from their market value and entry cost. It changes with market prices until you sell." data-tooltip="The current profit or loss on shares still held in your Alpaca account, calculated from their market value and entry cost. It changes with market prices until you sell."><dt>Unrealized P&amp;L · current account</dt><dd class="{pnl_color(unrealized)}">{money(unrealized, signed=True)}</dd>
             <small>Open Alpaca holdings · {holdings_asof}</small></div>
         </dl>
         <section class="console-panel" aria-labelledby="holdings-title">
