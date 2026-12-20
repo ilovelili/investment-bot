@@ -80,13 +80,4 @@ body{margin:0}
 .pnl-metrics small{margin-top:5px}
 @media(max-width:480px){.order-console .pnl-metrics{grid-template-columns:1fr}}
 
-.console-metrics > div[aria-describedby]{position:relative;cursor:help}
-.console-metrics .metric-tooltip{
-  position:absolute;z-index:3;top:100%;left:0;right:0;margin:0;
-  padding:12px 14px;border:1px solid #435367;border-radius:9px;background:#233043;
-  box-shadow:0 6px 20px #0006;color:#e5edf6;font-size:.85rem;font-weight:400;
-  letter-spacing:normal;line-height:1.5;visibility:hidden;opacity:0;transition:opacity .12s;
-}
-.console-metrics > div:hover > .metric-tooltip,
-.console-metrics > div:focus > .metric-tooltip{visibility:visible;opacity:1}
-.console-metrics > div:hover,.console-metrics > div:focus{z-index:4}
+.console-metrics > div[title]{cursor:help}
