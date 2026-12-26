@@ -67,7 +67,8 @@ can fall outside the 5% thresholds or leave shares unfilled.
 Stale or missing recommendations block buys only. Buys require 51 complete hours
 and use DAY limits. Exits use 50 hourly closes and immediate-or-cancel (IOC)
 limits. For holdings, the last available half-hour close is used, carrying
-forward the previous close if both bars are absent. The worker retries remaining
+forward the previous close if both bars are absent. Only the SMA check uses
+a carried-forward close. Price exits require an IEX bar in the latest hour. The worker retries remaining
 shares at the next hourly check if an exit condition still holds and the previous sell is terminal.
 When multiple tickers signal a buy,
 the worker divides available funds among the remaining buy signals.

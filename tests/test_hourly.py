@@ -34,7 +34,9 @@ class HourlyTests(unittest.TestCase):
                                 (96, None), (104, None)]:
             with self.subTest(close=close):
                 self.assertEqual(hourly.exit_reason([close] * 50, *balances["ABC"]), expected)
-        self.assertEqual(hourly.exit_reason([100] * 49 + [90], *balances["ABC"]),
+        for close in (95, 105):
+            self.assertIsNone(hourly.exit_reason([close] * 50, *balances["ABC"], fresh_close=False))
+        self.assertEqual(hourly.exit_reason([100] * 49 + [90], *balances["ABC"], fresh_close=False),
                          "20-hour SMA is below the 50-hour SMA.")
 
     def test_missed_exit_with_stale_list_and_pending_order_guard(self):
@@ -45,7 +47,7 @@ class HourlyTests(unittest.TestCase):
         db.execute.return_value.fetchall.return_value = rows
         db.execute.return_value.fetchone.side_effect = [
             {"refreshed_at": now - timedelta(hours=3), "data": {}}, {"paused": False}
-        ] * 3
+        ] * 4
         broker.half_hour_bars.return_value = {
             "HELD": [SimpleNamespace(timestamp=start + offset, close=90 if i >= 31 else 100)
                      for i, start in enumerate(starts) for offset in (timedelta(), hourly.HALF_HOUR)
@@ -67,6 +69,15 @@ class HourlyTests(unittest.TestCase):
             self.assertEqual(submit.call_args.args[4:7], ("HELD", "sell", 90))
             self.assertIn("20-hour SMA", submit.call_args.kwargs["reason"])
             self.assertIn("STALE · Skipped · stale recommendations", db.execute.call_args.args[1][1])
+            series = broker.half_hour_bars.return_value["HELD"]
+            broker.half_hour_bars.return_value["HELD"] = [
+                SimpleNamespace(timestamp=bar.timestamp, close=105)
+                for bar in series if bar.timestamp < starts[-1]
+            ]
+            hourly.evaluate(db, broker, now.date(), now, now)
+            self.assertIn("latest hour had no IEX bar", db.execute.call_args.args[1][1])
+            submit.assert_called_once()
+            broker.half_hour_bars.return_value["HELD"] = series
             response = Response()
             response.status_code = 429
             broker.get.side_effect = APIError("rate limited", HTTPError(response=response))

@@ -142,7 +142,7 @@ def jst(value):
 def order_history(request: Request, day: str = "", ticker: str = "", side: str = "", status: str = "",
                   selected: str = "", before: str = ""):
     from datetime import datetime
-    from trading.hourly import wallet
+    from trading.hourly import STOP_LOSS, TAKE_PROFIT, wallet
     from trading.portfolio_history import position_details, realized_pnl
     from trading.alpaca import EXCHANGE_TZ
 
@@ -268,6 +268,9 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
         <section class="console-panel" aria-labelledby="holdings-title">
           <h2 id="holdings-title">Current holdings</h2>
           <p>Alpaca Paper · USD · {holdings_asof}</p>
+          <p>Unrealized P&amp;L uses Alpaca’s latest price and account average entry.
+            The bot checks its own average fill cost against the latest completed IEX hour
+            for {TAKE_PROFIT:.0%} take-profit and {STOP_LOSS:.0%} stop-loss signals.</p>
           <div class="table-wrap"><table><thead><tr><th>Ticker</th><th>Shares</th>
             <th>Average entry</th><th>Latest price</th><th>Market value</th><th>Unrealized P&amp;L</th>
           </tr></thead><tbody>{"".join(holdings_rows) or f'<tr><td class="console-empty" colspan="6">{holdings_empty}</td></tr>'}

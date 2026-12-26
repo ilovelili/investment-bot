@@ -213,10 +213,13 @@ if __name__ == "__main__":
         except (APIError, RequestException, ValueError, KeyError, TypeError):
             profiles = {}
         if settings.get("AUTO_PAPER_ENABLED") == "true":
-            from trading.hourly import DAILY_LIMIT, MONTHLY_LIMIT
+            from trading.hourly import DAILY_LIMIT, MONTHLY_LIMIT, STOP_LOSS, TAKE_PROFIT
 
             auto_status = (
-                f"The hourly Alpaca Paper strategy buys on a fresh bullish 20/50 crossover and checks bot holdings hourly. It sells when the 20-hour average is below the 50-hour average or the hourly close reaches a 5% gain or loss from average entry. "
+                "The hourly Alpaca Paper strategy buys on a fresh bullish 20/50 crossover. "
+                "It sells when the 20-hour average is below the 50-hour average or the latest hourly close "
+                f"reaches a {TAKE_PROFIT:.0%} gain or {STOP_LOSS:.0%} loss from bot average entry. "
+                "Price exits require an IEX bar in the latest hour. "
                 f"Wallet funding is capped at ${DAILY_LIMIT:,.0f} daily and ${MONTHLY_LIMIT:,.0f} monthly. "
                 "Filled proceeds from bot-opened positions are reused first. "
                 "The watchlist levels are for reference. The dashboard pause switch applies."

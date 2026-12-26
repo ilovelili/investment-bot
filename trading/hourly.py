@@ -13,6 +13,8 @@ from trading.mcp_server import shortlist_market_brief
 
 DAILY_LIMIT = Decimal("3000")
 MONTHLY_LIMIT = Decimal("10000")
+TAKE_PROFIT = Decimal("0.05")
+STOP_LOSS = Decimal("0.05")
 HOUR = timedelta(hours=1)
 HALF_HOUR = timedelta(minutes=30)
 
@@ -33,16 +35,16 @@ def crossover(closes):
     return None
 
 
-def exit_reason(prices, quantity, cost):
+def exit_reason(prices, quantity, cost, *, fresh_close=True):
     if sma_gap(prices) < 0:
         return "20-hour SMA is below the 50-hour SMA."
     # Compare against the unrounded cost of the remaining bot shares.
-    if quantity > 0 and cost > 0:
+    if fresh_close and quantity > 0 and cost > 0:
         value = prices[-1] * quantity
-        if value <= cost * Decimal("0.95"):
-            return "5% stop-loss at hourly close."
-        if value >= cost * Decimal("1.05"):
-            return "5% take-profit at hourly close."
+        if value <= cost * (1 - STOP_LOSS):
+            return f"{STOP_LOSS:.0%} stop-loss at hourly close."
+        if value >= cost * (1 + TAKE_PROFIT):
+            return f"{TAKE_PROFIT:.0%} take-profit at hourly close."
     return None
 
 
@@ -270,12 +272,18 @@ def evaluate(db, broker, day, slot, now, outcomes=None):
             outcomes[symbol] = f"Skipped · insufficient hourly prices (need {required})"
             continue
         if symbol in holdings:
-            reason = exit_reason(prices, *balances[symbol])
+            fresh_close = hours[-1] in closes or hours[-1] + HALF_HOUR in closes
+            quantity, cost = balances.get(symbol, (Decimal(0), Decimal(0)))
+            reason = exit_reason(prices, quantity, cost, fresh_close=fresh_close)
             if reason:
                 exits[symbol] = reason
                 signals[symbol] = "sell"
+            elif not fresh_close:
+                outcomes[symbol] = "Held · no bearish SMA. Price exits skipped because the latest hour had no IEX bar."
+            elif quantity <= 0 or cost <= 0:
+                outcomes[symbol] = "Held · no bearish SMA. Price exits skipped because bot cost is unavailable."
             else:
-                outcomes[symbol] = "Held · no bearish SMA, 5% take-profit or 5% stop-loss signal"
+                outcomes[symbol] = "Held · no bearish SMA, take-profit or stop-loss signal"
         elif crossover(prices) == "buy":
             signals[symbol] = "buy"
         else:
