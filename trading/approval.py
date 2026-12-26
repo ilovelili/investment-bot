@@ -5,7 +5,7 @@ from collections import OrderedDict
 from math import ceil
 from threading import Lock
 from time import monotonic
-from datetime import date
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 from html import escape
 from pathlib import Path
@@ -89,6 +89,14 @@ def button(path, label):
     )
 
 
+def release_time():
+    stamp = os.getenv("RELEASED_AT")
+    if not stamp:
+        return ""
+    released = datetime.fromisoformat(stamp).astimezone(ZoneInfo("Asia/Tokyo"))
+    return f'<time datetime="{released.isoformat()}">Last release {released:%Y-%m-%d %H:%M} JST</time>'
+
+
 def page(title, body, *, pnl_chart=False):
     script = f'<script type="module" src="/assets/pnl.js?v={asset_versions["pnl.js"]}"></script>' if pnl_chart else ""
     return HTMLResponse(
@@ -99,7 +107,7 @@ def page(title, body, *, pnl_chart=False):
         <main class="order-console">
           <nav aria-label="Trading">
             <a href="/trading" class="console-home">Automated Trading</a>
-            <div><a href="/trading/orders">Order history</a><a href="/trading/controls">Order controls</a></div>
+            <div><a href="/trading/orders">Order history</a><a href="/trading/controls">Order controls</a>{release_time()}</div>
           </nav>
           <h1>{title}</h1>{body}
         </main>{script}</html>""",
@@ -141,7 +149,7 @@ def jst(value):
 @app.get("/trading/orders", dependencies=[Depends(owner)])
 def order_history(request: Request, day: str = "", ticker: str = "", side: str = "", status: str = "",
                   selected: str = "", before: str = ""):
-    from datetime import datetime
+    from datetime import date, datetimetime
     from trading.hourly import STOP_LOSS, TAKE_PROFIT, wallet
     from trading.portfolio_history import position_details, realized_pnl
     from trading.alpaca import EXCHANGE_TZ

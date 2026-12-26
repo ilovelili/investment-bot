@@ -9,3 +9,5 @@ RUN useradd --system trading
 COPY --chown=trading:trading trading ./trading
 COPY --chown=trading:trading scripts/daily_briefing.py ./scripts/daily_briefing.py
 USER trading
+ARG RELEASED_AT
+ENV RELEASED_AT=$RELEASED_AT

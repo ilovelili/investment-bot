@@ -18,7 +18,7 @@ for service in "${services[@]}"; do
   previous+=("$image")
 done
 
-"${compose[@]}" build "${services[@]}"
+"${compose[@]}" build --build-arg "RELEASED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${services[@]}"
 
 verify_worker() {
   "${compose[@]}" exec -T worker python - "$started" <<'CHECK'

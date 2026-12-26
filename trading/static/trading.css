@@ -21,7 +21,8 @@ button:hover:not(:disabled){background:#344456}button:disabled{opacity:.5;cursor
 body{margin:0}
 .order-console{--panel:#151b26;--border:#2b3646;--muted:#a9b8ca;--accent:#83edc8;max-width:76rem}
 .order-console nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:clamp(24px,5vw,48px)}
-.order-console nav div{display:flex;flex-wrap:wrap;gap:8px}
+.order-console nav div{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.order-console nav time{color:var(--muted);font-size:.78rem;font-variant-numeric:tabular-nums;white-space:nowrap}
 .order-console nav a{padding:8px 12px;border-radius:8px;text-decoration:none;font-size:.875rem}
 .order-console nav a:hover{background:#253245}
 .order-console nav .console-home{padding-left:0;font-size:1rem;font-weight:700;color:var(--accent)}
