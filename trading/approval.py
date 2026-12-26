@@ -149,7 +149,6 @@ def jst(value):
 @app.get("/trading/orders", dependencies=[Depends(owner)])
 def order_history(request: Request, day: str = "", ticker: str = "", side: str = "", status: str = "",
                   selected: str = "", before: str = ""):
-    from datetime import date, datetimetime
     from trading.hourly import STOP_LOSS, TAKE_PROFIT, wallet
     from trading.portfolio_history import position_details, realized_pnl
     from trading.alpaca import EXCHANGE_TZ
