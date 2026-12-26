@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from requests.exceptions import RequestException
 
 from trading.alpaca import EXCHANGE_TZ, definite_order_rejection
-from trading.common import BROKER_TERMINAL, QUOTE_MAX_AGE, audit, decimal, lock_order, recent, timestamp
+from trading.common import BROKER_TERMINAL, QUOTE_MAX_AGE, audit, decimal, fill_accounting, lock_order, recent, timestamp
 from trading.mcp_server import shortlist_market_brief
 
 DAILY_LIMIT = Decimal("3000")
@@ -30,6 +30,19 @@ def crossover(closes):
         return "buy"
     if previous >= 0 > current:
         return "sell"
+    return None
+
+
+def exit_reason(prices, quantity, cost):
+    if sma_gap(prices) < 0:
+        return "20-hour SMA is below the 50-hour SMA."
+    # Compare against the unrounded cost of the remaining bot shares.
+    if quantity > 0 and cost > 0:
+        value = prices[-1] * quantity
+        if value <= cost * Decimal("0.95"):
+            return "5% stop-loss at hourly close."
+        if value >= cost * Decimal("1.05"):
+            return "5% take-profit at hourly close."
     return None
 
 
@@ -138,10 +151,12 @@ def run_status(db, slot, status, detail, outcomes=None):
     db.execute("UPDATE hourly_runs SET status=%s, detail=%s WHERE slot=%s", (status, detail, slot))
 
 
-def submit(db, broker, slot, day, symbol, side, price, quantity, recycled):
+def submit(db, broker, slot, day, symbol, side, price, quantity, recycled, *, reason=None):
     order_id = f"hourly-{int(slot.timestamp())}-{symbol}"
-    reason = ("20-hour SMA crossed above the 50-hour SMA." if side == "buy"
-              else "20-hour SMA is below the 50-hour SMA.")
+    if side == "buy":
+        reason = "20-hour SMA crossed above the 50-hour SMA."
+    elif not reason:
+        raise ValueError("Sell requires an exit reason")
     with db.transaction():
         if db.execute("SELECT paused FROM controls WHERE id=1 FOR UPDATE").fetchone()["paused"]:
             return "skipped"
@@ -207,7 +222,8 @@ def monitor(db, broker):
 def evaluate(db, broker, day, slot, now, outcomes=None):
     if outcomes is None:
         outcomes = {}
-    rows = db.execute("SELECT * FROM hourly_orders").fetchall()
+    rows = db.execute("SELECT * FROM hourly_orders ORDER BY submitted_at, client_id").fetchall()
+    _, _, balances = fill_accounting(rows)
     _, _, held = wallet(rows, day)
     holdings = {s for s, qty in held.items() if qty > 0}
     brief = db.execute("SELECT * FROM snapshots WHERE name='market_brief'").fetchone()
@@ -234,6 +250,7 @@ def evaluate(db, broker, day, slot, now, outcomes=None):
     starts = completed_hours(calendar, slot)[-51:]
     bars = broker.half_hour_bars(symbols, starts[0], slot) if starts else {}
     signals = {}
+    exits = {}
     for symbol in symbols:
         closes = {bar.timestamp: decimal(bar.close) for bar in bars.get(symbol, [])}
         required = 50 if symbol in holdings else 51
@@ -253,11 +270,12 @@ def evaluate(db, broker, day, slot, now, outcomes=None):
             outcomes[symbol] = f"Skipped · insufficient hourly prices (need {required})"
             continue
         if symbol in holdings:
-            # A missed or expired exit remains eligible until the bearish trend ends.
-            if sma_gap(prices) < 0:
+            reason = exit_reason(prices, *balances[symbol])
+            if reason:
+                exits[symbol] = reason
                 signals[symbol] = "sell"
             else:
-                outcomes[symbol] = "Held · 20-hour average is at or above the 50-hour average"
+                outcomes[symbol] = "Held · no bearish SMA, 5% take-profit or 5% stop-loss signal"
         elif crossover(prices) == "buy":
             signals[symbol] = "buy"
         else:
@@ -344,13 +362,16 @@ def evaluate(db, broker, day, slot, now, outcomes=None):
         else:
             reuse = min(recycled, quantity * price) if side == "buy" else Decimal(0)
             outcomes[symbol] = "Submission uncertain · check order status"
-            result = submit(db, broker, slot, day, symbol, side, price, quantity, reuse)
+            result = submit(db, broker, slot, day, symbol, side, price, quantity, reuse,
+                            reason=exits.get(symbol))
             outcomes[symbol] = {
                 "submitted": f"{side.upper()} submitted",
                 "skipped": "Skipped · paused or order already recorded",
                 "rejected": "Rejected · Alpaca declined the order",
                 "rate_limited": "Rate limited · order not accepted",
             }[result]
+            if symbol in exits:
+                outcomes[symbol] += " · " + exits[symbol]
             if result == "rate_limited":
                 for remaining in ordered[index + 1:]:
                     outcomes[remaining] = "Skipped · Alpaca rate limit"

@@ -216,7 +216,7 @@ if __name__ == "__main__":
             from trading.hourly import DAILY_LIMIT, MONTHLY_LIMIT
 
             auto_status = (
-                f"The hourly Alpaca Paper strategy buys on a fresh bullish 20/50 crossover and checks bot holdings for sells while the 20-hour average is below the 50-hour average. "
+                f"The hourly Alpaca Paper strategy buys on a fresh bullish 20/50 crossover and checks bot holdings hourly. It sells when the 20-hour average is below the 50-hour average or the hourly close reaches a 5% gain or loss from average entry. "
                 f"Wallet funding is capped at ${DAILY_LIMIT:,.0f} daily and ${MONTHLY_LIMIT:,.0f} monthly. "
                 "Filled proceeds from bot-opened positions are reused first. "
                 "The watchlist levels are for reference. The dashboard pause switch applies."

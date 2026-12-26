@@ -6,7 +6,7 @@ from threading import Lock
 
 from alpaca.trading.requests import GetPortfolioHistoryRequest
 
-from trading.common import decimal
+from trading.common import decimal, fill_accounting
 from trading.web_market import web_broker
 
 PERIODS = {
@@ -21,28 +21,7 @@ history_lock = Lock()
 
 
 def realized_pnl(orders):
-    """Realized gain from hourly bot fills using weighted-average entry cost."""
-    balances = {}
-    realized = Decimal(0)
-    incomplete = False
-    for order in orders:
-        quantity = decimal(order["filled_qty"])
-        if not quantity:
-            continue
-        value = decimal(order["filled_value"])
-        symbol = order["symbol"]
-        held, cost = balances.get(symbol, (Decimal(0), Decimal(0)))
-        if order["side"] == "buy":
-            balances[symbol] = held + quantity, cost + value
-        else:
-            if quantity > held:
-                incomplete = True
-                # Exclude the unmatched portion and consume the known shares.
-                value *= held / quantity
-                quantity = held
-            sold_cost = cost if quantity == held else cost * quantity / held
-            realized += value - sold_cost
-            balances[symbol] = held - quantity, cost - sold_cost
+    realized, incomplete, _ = fill_accounting(orders)
     return realized, incomplete
 
 

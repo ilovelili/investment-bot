@@ -24,6 +24,19 @@ class HourlyTests(unittest.TestCase):
         self.assertEqual(hourly.crossover([10] * 50 + [9]), "sell")
         self.assertIsNone(hourly.crossover([10] * 49 + [11, 11]))
 
+    def test_exit_thresholds_use_remaining_weighted_cost(self):
+        fills = [order("ABC", "buy", 2, 2, 180), order("ABC", "buy", 2, 2, 220),
+                 order("ABC", "sell", 2, 2, 210)]
+        _, _, balances = common.fill_accounting(fills)
+        self.assertEqual(balances["ABC"], (2, 200))
+        for close, expected in [(95, "5% stop-loss at hourly close."),
+                                (105, "5% take-profit at hourly close."),
+                                (96, None), (104, None)]:
+            with self.subTest(close=close):
+                self.assertEqual(hourly.exit_reason([close] * 50, *balances["ABC"]), expected)
+        self.assertEqual(hourly.exit_reason([100] * 49 + [90], *balances["ABC"]),
+                         "20-hour SMA is below the 50-hour SMA.")
+
     def test_missed_exit_with_stale_list_and_pending_order_guard(self):
         now = datetime.now(UTC)
         starts = [now - hourly.HOUR * n for n in range(51, 0, -1)]
@@ -52,6 +65,7 @@ class HourlyTests(unittest.TestCase):
             hourly.evaluate(db, broker, now.date(), now, now)
             broker.half_hour_bars.assert_called_once_with(["HELD"], starts[0], now)
             self.assertEqual(submit.call_args.args[4:7], ("HELD", "sell", 90))
+            self.assertIn("20-hour SMA", submit.call_args.kwargs["reason"])
             self.assertIn("STALE · Skipped · stale recommendations", db.execute.call_args.args[1][1])
             response = Response()
             response.status_code = 429
@@ -71,7 +85,8 @@ class HourlyTests(unittest.TestCase):
         ]
         now = datetime.now(UTC)
         with patch.object(hourly, "save_order"):
-            hourly.submit(db, broker, now, now.date(), "ABC", "sell", Decimal(90), Decimal(3), Decimal(0))
+            hourly.submit(db, broker, now, now.date(), "ABC", "sell", Decimal(90), Decimal(3), Decimal(0),
+                          reason="5% stop-loss at hourly close.")
         self.assertEqual(broker.submit.call_args.args[0]["time_in_force"], "ioc")
 
     def test_wallet_reuses_only_filled_proceeds_and_releases_canceled_reservation(self):

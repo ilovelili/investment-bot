@@ -58,12 +58,18 @@ docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d trading < hourl
 The strategy checks the recommended tickers and tracked holdings each full
 hour after the New York market opens. It calculates a 20/50 SMA crossover from
 completed, regular-session IEX bars. It buys a fresh bullish crossover when
-flat and sells bot-held shares while the 20-hour SMA is below the 50-hour SMA.
+flat. At each hourly check, it attempts to sell all remaining bot-held shares
+when the 20-hour SMA is below the 50-hour SMA, or when the hourly close is
+at least 5% above (take-profit) or below (stop-loss) the bot's weighted-average
+entry cost. The SMA rule takes priority when both apply. These are hourly
+signals. The worker submits an IOC limit at the current bid, so execution
+can fall outside the 5% thresholds or leave shares unfilled.
 Stale or missing recommendations block buys only. Buys require 51 complete hours
 and use DAY limits. Exits use 50 hourly closes and immediate-or-cancel (IOC)
 limits. For holdings, the last available half-hour close is used, carrying
 forward the previous close if both bars are absent. The worker retries remaining
-shares at the next hourly check once the previous sell is terminal. When multiple tickers signal a buy,
+shares at the next hourly check if an exit condition still holds and the previous sell is terminal.
+When multiple tickers signal a buy,
 the worker divides available funds among the remaining buy signals.
 
 Wallet funding is capped at $3,000 per New York trading day and $10,000 per
