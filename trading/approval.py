@@ -19,7 +19,7 @@ from psycopg.errors import LockNotAvailable
 from trading.alpaca import PaperBroker
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
@@ -29,7 +29,8 @@ from trading.mcp_server import shortlist_market_brief
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 basic = HTTPBasic()
 static = Path(__file__).with_name("static")
-stylesheet_version = hashlib.sha256((static / "trading.css").read_bytes()).hexdigest()[:12]
+asset_versions = {name: hashlib.sha256((static / name).read_bytes()).hexdigest()[:12]
+                  for name in ("trading.css", "trading.js", "pnl.js")}
 app.mount("/assets", StaticFiles(directory=static), name="trading-assets")
 
 
@@ -68,7 +69,10 @@ def owner(request: Request, credentials: HTTPBasicCredentials = Depends(basic)):
 
 @app.get("/trading", dependencies=[Depends(owner)])
 def website():
-    return FileResponse(static / "index.html", headers={
+    page = (static / "index.html").read_text()
+    for name, version in asset_versions.items():
+        page = page.replace(f"/assets/{name}", f"/assets/{name}?v={version}")
+    return HTMLResponse(page, headers={
         "Cache-Control": "no-store",
         "Content-Security-Policy": "default-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     })
@@ -86,12 +90,12 @@ def button(path, label):
 
 
 def page(title, body, *, pnl_chart=False):
-    script = '<script type="module" src="/assets/pnl.js"></script>' if pnl_chart else ""
+    script = f'<script type="module" src="/assets/pnl.js?v={asset_versions["pnl.js"]}"></script>' if pnl_chart else ""
     return HTMLResponse(
         f"""<!doctype html><html lang="en"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{title}</title>
-        <link rel="stylesheet" href="/assets/trading.css?v={stylesheet_version}">
+        <link rel="stylesheet" href="/assets/trading.css?v={asset_versions["trading.css"]}">
         <main class="order-console">
           <nav aria-label="Trading">
             <a href="/trading" class="console-home">Automated Trading</a>
@@ -190,9 +194,13 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
     def pnl_color(value):
         return "buy" if value is not None and value > 0 else "sell" if value is not None and value < 0 else ""
 
-    realized = realized_pnl(ledger)
+    realized, incomplete = realized_pnl(ledger)
     positions = position_details(portfolio["data"]["positions"]) if portfolio else []
-    unrealized = sum(position["pnl"] for position in positions) if portfolio else None
+    unrealized = None
+    if portfolio and all(position["pnl"] is not None for position in positions):
+        unrealized = sum(position["pnl"] for position in positions)
+    realized_note = ("Partial total. Some sales lack purchase records." if incomplete
+                     else "From filled hourly orders, average entry cost.")
     holdings_rows = []
     for position in sorted(positions, key=lambda row: row["symbol"]):
         pnl = position["pnl"]
@@ -232,9 +240,14 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
             details += "<p>Clearing a missing submission is available through the SSH tunnel.</p>"
         elif detail["status"] == "submission_unknown":
             details += recovery_form(f'/trading/orders/{quote(detail["client_id"], safe="")}/resolve-missing')
-    history = "".join(
-        f'<li>{jst(run["slot"])} · {escape(run["status"])} · {escape(run["detail"])}</li>' for run in runs
-    )
+    history = ""
+    for run in runs:
+        summary, *outcomes = run["detail"].splitlines() or [""]
+        history += f'<li>{jst(run["slot"])} · {escape(run["status"])} · {escape(summary)}'
+        if outcomes:
+            items = "".join(f"<li>{escape(line)}</li>" for line in outcomes)
+            history += f'<details><summary>View {len(outcomes)} ticker outcomes</summary><ul>{items}</ul></details>'
+        history += "</li>"
     next_page = f'<p><a href="{link(before=rows[99]["submitted_at"].isoformat())}">Older orders</a></p>' if len(rows) > 100 else ""
     sync_error = sync.get("error")
     return page("Order History & Monitoring", f"""
@@ -246,10 +259,12 @@ def order_history(request: Request, day: str = "", ticker: str = "", side: str =
         {f'<p class="console-error">{escape(sync_error)}</p>' if sync_error else ""}
         <dl class="console-metrics pnl-metrics">
           <div tabindex="0" aria-description="Profit or loss the bot has locked in by selling shares, calculated from the sale proceeds minus the average cost of those shares since the first recorded trade." data-tooltip="Profit or loss the bot has locked in by selling shares, calculated from the sale proceeds minus the average cost of those shares since the first recorded trade."><dt>Realized P&amp;L · bot lifetime</dt><dd class="{pnl_color(realized)}">{money(realized, signed=True)}</dd>
-            <small>From filled hourly orders, average entry cost.</small></div>
+            <small>{realized_note}</small></div>
           <div tabindex="0" aria-description="The current profit or loss on shares still held in your Alpaca account, calculated from their market value and entry cost. It changes with market prices until you sell." data-tooltip="The current profit or loss on shares still held in your Alpaca account, calculated from their market value and entry cost. It changes with market prices until you sell."><dt>Unrealized P&amp;L · current account</dt><dd class="{pnl_color(unrealized)}">{money(unrealized, signed=True)}</dd>
             <small>Open Alpaca holdings · {holdings_asof}</small></div>
         </dl>
+        <p>Realized P&amp;L covers bot trades only. Unrealized P&amp;L includes all account holdings.
+          Adding them can misstate account performance.</p>
         <section class="console-panel" aria-labelledby="holdings-title">
           <h2 id="holdings-title">Current holdings</h2>
           <p>Alpaca Paper · USD · {holdings_asof}</p>

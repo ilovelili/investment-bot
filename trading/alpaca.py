@@ -94,7 +94,8 @@ class PaperBroker:
     def submit(self, order):
         result = self.trading.submit_order(LimitOrderRequest(
             client_order_id=str(order["id"]), symbol=order["symbol"], side=order["side"],
-            qty=float(order["quantity"]), limit_price=float(order["limit_price"]), time_in_force="day",
+            qty=float(order["quantity"]), limit_price=float(order["limit_price"]),
+            time_in_force=order.get("time_in_force", "day"),
         ))
         return result.model_dump(mode="json")
 

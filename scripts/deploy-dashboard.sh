@@ -7,11 +7,32 @@ compose=(docker compose --project-name investment-bot --env-file "$runtime/.env"
 exec 9>"$runtime/.dashboard-deploy.lock"
 flock -n 9
 
-previous=$(docker inspect --format '{{.Image}}' investment-bot-approval-1)
-image=investment-bot-approval:latest
+services=(approval worker)
+previous=()
+for service in "${services[@]}"; do
+  container=$("${compose[@]}" ps -a -q "$service")
+  image=""
+  if [[ -n "$container" ]]; then
+    image=$(docker inspect --format '{{.Image}}' "$container")
+  fi
+  previous+=("$image")
+done
 
-# Build before replacing the running service, using the checked-out commit.
-"${compose[@]}" build approval
+"${compose[@]}" build "${services[@]}"
+
+verify_worker() {
+  "${compose[@]}" exec -T worker python - "$started" <<'CHECK'
+import sys
+from trading.common import connect
+
+with connect() as db:
+    if not db.execute(
+        "SELECT 1 FROM snapshots WHERE name='portfolio' AND refreshed_at > %s",
+        (sys.argv[1],),
+    ).fetchone():
+        raise RuntimeError("Waiting for a fresh portfolio snapshot")
+CHECK
+}
 
 verify() {
   "${compose[@]}" exec -T approval python - <<'PY'
@@ -41,18 +62,29 @@ for path, text in [
 PY
 }
 
-if "${compose[@]}" up -d --no-deps --no-build approval; then
-  for ((attempt = 0; attempt < 10; attempt++)); do
-    if verify; then
-      echo "Dashboard deployment verified."
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+if "${compose[@]}" up -d --no-deps --no-build "${services[@]}"; then
+  for ((attempt = 0; attempt < 15; attempt++)); do
+    if verify && verify_worker; then
+      echo "Dashboard and worker deployment verified."
       exit 0
     fi
     sleep 2
   done
 fi
 
-echo "Dashboard verification failed. Restoring the previous image." >&2
-docker tag "$previous" "$image"
-docker compose --project-name investment-bot --env-file "$runtime/.env" \
-  -f "$runtime/compose.yaml" up -d --no-deps --no-build approval
+echo "Deployment verification failed. Restoring previous services." >&2
+restore=()
+for index in "${!services[@]}"; do
+  service=${services[index]}
+  if [[ -n "${previous[index]}" ]]; then
+    docker tag "${previous[index]}" "investment-bot-$service:latest"
+    restore+=("$service")
+  else
+    "${compose[@]}" rm -sf "$service"
+  fi
+done
+if (( ${#restore[@]} )); then
+  "${compose[@]}" up -d --no-deps --no-build --force-recreate "${restore[@]}"
+fi
 exit 1

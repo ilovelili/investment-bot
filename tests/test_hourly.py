@@ -24,6 +24,56 @@ class HourlyTests(unittest.TestCase):
         self.assertEqual(hourly.crossover([10] * 50 + [9]), "sell")
         self.assertIsNone(hourly.crossover([10] * 49 + [11, 11]))
 
+    def test_missed_exit_with_stale_list_and_pending_order_guard(self):
+        now = datetime.now(UTC)
+        starts = [now - hourly.HOUR * n for n in range(51, 0, -1)]
+        rows = [order("HELD", "buy", 3, 3, 300)]
+        db, broker = MagicMock(), MagicMock()
+        db.execute.return_value.fetchall.return_value = rows
+        db.execute.return_value.fetchone.side_effect = [
+            {"refreshed_at": now - timedelta(hours=3), "data": {}}, {"paused": False}
+        ] * 3
+        broker.half_hour_bars.return_value = {
+            "HELD": [SimpleNamespace(timestamp=start + offset, close=90 if i >= 31 else 100)
+                     for i, start in enumerate(starts) for offset in (timedelta(), hourly.HALF_HOUR)
+                     if i != 12 and not (i == 35 and offset == hourly.HALF_HOUR)]
+        }
+        data = {
+            "assets/HELD": {"tradable": True, "status": "active", "class": "us_equity"},
+            "clock": {"is_open": True, "next_close": (now + hourly.HOUR).isoformat()},
+            "positions": [{"symbol": "HELD", "qty": "3"}], "orders": [],
+        }
+        broker.get.side_effect = lambda resource, **kwargs: data[resource]
+        broker.quotes.return_value = {"HELD": {"bid": 90, "ask": 91, "timestamp": now.isoformat()}}
+        idea = {"ticker": "STALE", "change_pct": 1, "low": 90, "high": 100}
+        with patch.object(hourly, "completed_hours", return_value=starts), patch.object(
+            hourly, "shortlist_market_brief", return_value={"shortlist": [idea]}
+        ), patch.object(hourly, "submit", return_value="submitted") as submit:
+            hourly.evaluate(db, broker, now.date(), now, now)
+            broker.half_hour_bars.assert_called_once_with(["HELD"], starts[0], now)
+            self.assertEqual(submit.call_args.args[4:7], ("HELD", "sell", 90))
+            self.assertIn("STALE · Skipped · stale recommendations", db.execute.call_args.args[1][1])
+            response = Response()
+            response.status_code = 429
+            broker.get.side_effect = APIError("rate limited", HTTPError(response=response))
+            hourly.evaluate(db, broker, now.date(), now, now)
+            self.assertIn("HELD · Skipped · Alpaca rate limit during asset lookup", db.execute.call_args.args[1][1])
+            broker.get.side_effect = lambda resource, **kwargs: data[resource]
+            rows.append(order("HELD", "sell", 3, 0, 0, status="new"))
+            hourly.evaluate(db, broker, now.date(), now, now)
+            submit.assert_called_once()
+            self.assertIn("HELD · Skipped · pending bot order", db.execute.call_args.args[1][1])
+
+    def test_hourly_sell_uses_ioc(self):
+        db, broker = MagicMock(), MagicMock()
+        db.execute.return_value.fetchone.side_effect = [
+            {"paused": False}, {"client_id": "sell"}, {"paused": False}, {"status": "submission_unknown"}
+        ]
+        now = datetime.now(UTC)
+        with patch.object(hourly, "save_order"):
+            hourly.submit(db, broker, now, now.date(), "ABC", "sell", Decimal(90), Decimal(3), Decimal(0))
+        self.assertEqual(broker.submit.call_args.args[0]["time_in_force"], "ioc")
+
     def test_wallet_reuses_only_filled_proceeds_and_releases_canceled_reservation(self):
         day = date(2026, 12, 10)
         sold = order("AAA", "sell", 100, 50, 5000, status="partially_filled")
@@ -116,7 +166,8 @@ class HistoryTests(unittest.TestCase):
             result = hourly.submit(db, broker, slot, slot.date(), "ABC", "buy", Decimal(100), Decimal(3), Decimal(0))
             self.assertEqual(result, "rate_limited")
             rows = db.execute("SELECT * FROM hourly_orders WHERE slot=%s", (slot,)).fetchall()
-            self.assertEqual(rows[0]["status"], "rejected")
+            self.assertEqual(rows[0]["status"], "rate_limited")
+            self.assertEqual(broker.submit.call_args.args[0]["time_in_force"], "day")
             self.assertEqual(hourly.wallet(rows, slot.date())[:2], (0, 3000))
 
     def test_one_hour_can_submit_multiple_orders_without_exceeding_wallet(self):

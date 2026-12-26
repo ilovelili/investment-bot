@@ -24,6 +24,7 @@ def realized_pnl(orders):
     """Realized gain from hourly bot fills using weighted-average entry cost."""
     balances = {}
     realized = Decimal(0)
+    incomplete = False
     for order in orders:
         quantity = decimal(order["filled_qty"])
         if not quantity:
@@ -35,11 +36,14 @@ def realized_pnl(orders):
             balances[symbol] = held + quantity, cost + value
         else:
             if quantity > held:
-                return None  # Missing historical cost basis.
+                incomplete = True
+                # Exclude the unmatched portion and consume the known shares.
+                value *= held / quantity
+                quantity = held
             sold_cost = cost if quantity == held else cost * quantity / held
             realized += value - sold_cost
             balances[symbol] = held - quantity, cost - sold_cost
-    return realized
+    return realized, incomplete
 
 
 def position_details(positions):
@@ -49,18 +53,18 @@ def position_details(positions):
         quantity = decimal(position["qty"])
         if not quantity:
             continue
-        entry = decimal(position["avg_entry_price"])
-        value = decimal(position["market_value"])
-        cost = quantity * entry
-        pnl = value - cost
+        entry = decimal(position["avg_entry_price"]) if position.get("avg_entry_price") is not None else None
+        value = decimal(position["market_value"]) if position.get("market_value") is not None else None
+        cost = quantity * entry if entry is not None else None
+        pnl = value - cost if value is not None and cost is not None else None
         details.append({
             "symbol": position["symbol"],
             "quantity": quantity,
             "entry": entry,
-            "price": value / quantity,
+            "price": value / quantity if value is not None else None,
             "market_value": value,
             "pnl": pnl,
-            "return_pct": pnl / abs(cost) * 100 if cost else None,
+            "return_pct": pnl / abs(cost) * 100 if cost and pnl is not None else None,
         })
     return details
 

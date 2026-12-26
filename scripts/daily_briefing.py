@@ -89,8 +89,7 @@ def company_profiles(rows, symbols):
         name = " ".join((row.get("name") or "").split())
         name = re.sub(r" (?:Class [A-Z] )?(?:Common (?:Stock|Shares)|Ordinary Shares|"
                       r"American Depositary Shares)(?: \(.*\))?$", "", name, flags=re.I).strip()
-        sector = " ".join((row.get("sector") or "").split()).strip()
-        profiles[symbol] = (name or "Company name unavailable", sector or "Sector unavailable")
+        profiles[symbol] = name or "Company name unavailable"
     return profiles
 
 
@@ -146,8 +145,8 @@ def describe_setup(stock, news, profiles):
         reason = f"It closed {price(distance)} {relation} the session {extreme} of {price(edge)}."
     if stock["prior_volume"]:
         reason += f" IEX volume was {stock['volume'] / stock['prior_volume']:.1f}× the prior session's."
-    company, sector = profiles.get(stock["ticker"], ("Company name unavailable", "Sector unavailable"))
-    details = {"company": company, "sector": sector, "reason": reason}
+    company = profiles.get(stock["ticker"], "Company name unavailable")
+    details = {"company": company, "reason": reason}
     if stock["ticker"] in news:
         headline, citation = news[stock["ticker"]]
         label, _, url = citation.rpartition(" — ")
@@ -217,7 +216,7 @@ if __name__ == "__main__":
             from trading.hourly import DAILY_LIMIT, MONTHLY_LIMIT
 
             auto_status = (
-                f"The hourly Alpaca Paper strategy buys and sells on 20/50 moving-average crossovers. "
+                f"The hourly Alpaca Paper strategy buys on a fresh bullish 20/50 crossover and checks bot holdings for sells while the 20-hour average is below the 50-hour average. "
                 f"Wallet funding is capped at ${DAILY_LIMIT:,.0f} daily and ${MONTHLY_LIMIT:,.0f} monthly. "
                 "Filled proceeds from bot-opened positions are reused first. "
                 "The watchlist levels are for reference. The dashboard pause switch applies."

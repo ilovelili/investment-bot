@@ -6,7 +6,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-BROKER_TERMINAL = ("filled", "canceled", "expired", "rejected", "replaced")
+BROKER_TERMINAL = ("filled", "canceled", "expired", "rejected", "rate_limited", "replaced")
 QUOTE_MAX_AGE = 60
 SNAPSHOT_MAX_AGE = 30
 

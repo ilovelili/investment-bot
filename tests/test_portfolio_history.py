@@ -24,8 +24,9 @@ class PortfolioHistoryTests(unittest.TestCase):
             {"symbol": "ABC", "side": "sell", "filled_qty": 1, "filled_value": 13},
             {"symbol": "ABC", "side": "sell", "filled_qty": 0, "filled_value": 0},
         ]
-        self.assertEqual(realized_pnl(orders), Decimal("2"))
-        self.assertIsNone(realized_pnl(orders[2:]))
+        self.assertEqual(realized_pnl(orders), (Decimal("2"), False))
+        self.assertEqual(realized_pnl(orders[2:]), (Decimal(0), True))
+        self.assertEqual(realized_pnl(orders[2:] + orders), (Decimal(2), True))
         holdings = position_details([
             {"symbol": "ABC", "qty": "3", "avg_entry_price": "11", "market_value": "36"},
             {"symbol": "XYZ", "qty": "0", "avg_entry_price": "0", "market_value": "0"},
@@ -33,3 +34,12 @@ class PortfolioHistoryTests(unittest.TestCase):
         self.assertEqual(len(holdings), 1)
         self.assertEqual(holdings[0]["price"], Decimal("12"))
         self.assertEqual(holdings[0]["pnl"], Decimal("3"))
+
+    def test_missing_position_values(self):
+        holdings = position_details([
+            {"symbol": "ABC", "qty": "1", "avg_entry_price": None, "market_value": "20"},
+            {"symbol": "XYZ", "qty": "2", "avg_entry_price": "10", "market_value": None},
+        ])
+        self.assertEqual(holdings[0]["price"], Decimal(20))
+        self.assertIsNone(holdings[1]["price"])
+        self.assertTrue(all(row["pnl"] is None for row in holdings))
