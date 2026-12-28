@@ -1,5 +1,7 @@
 # Automated Trading
 
+[How the bot trades — illustrated guide](docs/strategy/README.md)
+
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
 A single-owner automated trading website for U.S. stocks and ETFs. The site
