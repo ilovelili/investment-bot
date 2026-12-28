@@ -19,7 +19,8 @@ from psycopg.errors import LockNotAvailable
 from trading.alpaca import PaperBroker
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from markdown_it import MarkdownIt
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
@@ -67,8 +68,40 @@ def owner(request: Request, credentials: HTTPBasicCredentials = Depends(basic)):
         raise HTTPException(401, "Owner login required", headers={"WWW-Authenticate": "Basic"})
 
 
+guide_dir = Path(__file__).resolve().parents[1] / "docs" / "strategy"
+guide_languages = {"en": "English", "ja": "日本語", "zh-CN": "简体中文"}
+
+
+def strategy_guide(language, chart):
+    if language not in guide_languages:
+        raise HTTPException(404)
+    suffix = "" if language == "en" else f".{language}"
+    if chart is not None:
+        if chart not in ("entry", "exits"):
+            raise HTTPException(404)
+        return FileResponse(guide_dir / f"{chart}{suffix}.png", media_type="image/png")
+
+    source = (guide_dir / f"README{suffix}.md").read_text(encoding="utf-8")
+    # The dashboard supplies its own language navigation and return links.
+    lines = source.splitlines()
+    title = lines[0].removeprefix("# ")
+    content = "\n".join(line for line in lines[1:] if not line.startswith("["))
+    markdown = MarkdownIt("commonmark", {"html": False}).enable("table")
+    for name in ("entry", "exits"):
+        content = content.replace(f"]({name}{suffix}.png)", f"](/trading?guide={language}&chart={name})")
+    links = []
+    for code, label in guide_languages.items():
+        current = ' aria-current="page"' if code == language else ""
+        links.append(f'<a href="/trading?guide={code}" lang="{code}"{current}>{label}</a>')
+    body = f'<nav class="guide-languages" aria-label="Language">{"".join(links)}</nav>'
+    body += f'<article class="strategy-guide">{markdown.render(content)}</article>'
+    return page(escape(title), body, language=language)
+
+
 @app.get("/trading", dependencies=[Depends(owner)])
-def website():
+def website(guide: str | None = None, chart: str | None = None):
+    if guide is not None:
+        return strategy_guide(guide, chart)
     page = (static / "index.html").read_text()
     for name, version in asset_versions.items():
         page = page.replace(f"/assets/{name}", f"/assets/{name}?v={version}")
@@ -97,23 +130,23 @@ def release_time():
     return f'<time datetime="{released.isoformat()}">Last release {released:%Y-%m-%d %H:%M} JST</time>'
 
 
-def page(title, body, *, pnl_chart=False):
+def page(title, body, *, pnl_chart=False, language="en"):
     script = f'<script type="module" src="/assets/pnl.js?v={asset_versions["pnl.js"]}"></script>' if pnl_chart else ""
     return HTMLResponse(
-        f"""<!doctype html><html lang="en"><meta charset="utf-8">
+        f"""<!doctype html><html lang="{language}"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{title}</title>
         <link rel="stylesheet" href="/assets/trading.css?v={asset_versions["trading.css"]}">
         <main class="order-console">
           <nav aria-label="Trading">
             <a href="/trading" class="console-home">Automated Trading</a>
-            <div><a href="/trading/orders">Order history</a><a href="/trading/controls">Order controls</a>{release_time()}</div>
+            <div><a href="/trading?guide=en">Strategy guide</a><a href="/trading/orders">Order history</a><a href="/trading/controls">Order controls</a>{release_time()}</div>
           </nav>
           <h1>{title}</h1>{body}
         </main>{script}</html>""",
         headers={
             "Cache-Control": "no-store",
-            "Content-Security-Policy": "default-src 'none'; style-src 'self'; "
+            "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'self'; "
             "script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
         },
     )

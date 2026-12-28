@@ -7,3 +7,7 @@
 !trading/static/*
 !scripts/
 !scripts/daily_briefing.py
+!docs/
+!docs/strategy/
+!docs/strategy/README*.md
+!docs/strategy/*.png

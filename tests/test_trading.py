@@ -135,6 +135,26 @@ class Tests(unittest.TestCase):
         self.assertEqual(report["shortlist"][0]["ticker"], "TEST99")
         self.assertEqual(report["shortlist"][0]["change_pct"], 99.0)
 
+    def test_strategy_guide_languages_and_protected_charts(self):
+        with patch.dict(os.environ, {"OWNER_USERNAME": "owner", "OWNER_PASSWORD": "test-owner"}):
+            with TestClient(approval.app) as client:
+                auth = ("owner", "test-owner")
+                for language in ("en", "ja", "zh-CN"):
+                    url = f"/trading?guide={language}"
+                    self.assertEqual(client.get(url).status_code, 401)
+                    page = client.get(url, auth=auth)
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn(f'<html lang="{language}">', page.text)
+                    self.assertIn('<table>', page.text)
+                    self.assertEqual(page.text.count('aria-current="page"'), 1)
+                    for chart in ("entry", "exits"):
+                        image = f"{url}&chart={chart}"
+                        self.assertIn(image.replace("&", "&amp;"), page.text)
+                        self.assertEqual(client.get(image).status_code, 401)
+                        self.assertEqual(client.get(image, auth=auth).headers["content-type"], "image/png")
+                self.assertEqual(client.get("/trading?guide=unknown", auth=auth).status_code, 404)
+                self.assertEqual(client.get("/trading?guide=en&chart=../README", auth=auth).status_code, 404)
+
     def test_public_login_is_rate_limited_per_client(self):
         with patch.dict(os.environ, {"OWNER_USERNAME": "owner", "OWNER_PASSWORD": "test-owner"}), patch.dict(
             approval.login_failures, clear=True

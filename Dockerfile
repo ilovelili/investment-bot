@@ -8,6 +8,7 @@ RUN uv sync --locked --no-dev --no-cache
 RUN useradd --system trading
 COPY --chown=trading:trading trading ./trading
 COPY --chown=trading:trading scripts/daily_briefing.py ./scripts/daily_briefing.py
+COPY docs/strategy ./docs/strategy
 USER trading
 ARG RELEASED_AT
 ENV RELEASED_AT=$RELEASED_AT

@@ -93,3 +93,15 @@ body{margin:0}
 .console-metrics > div[data-tooltip]:focus-visible{z-index:4}
 .console-metrics > div[data-tooltip]:hover::after,
 .console-metrics > div[data-tooltip]:focus-visible::after{visibility:visible;opacity:1}
+
+main > header{flex-wrap:wrap}
+main > header > a{margin-left:auto}
+.order-console .guide-languages{justify-content:flex-start;margin-bottom:20px}
+.guide-languages a[aria-current]{background:#23483e;color:var(--accent);font-weight:650}
+.strategy-guide{max-width:54rem;line-height:1.8;overflow-wrap:anywhere}
+.strategy-guide h2{padding:0;margin:32px 0 12px;font-size:1.3rem}
+.strategy-guide p{margin:12px 0}
+.strategy-guide strong{display:inline;color:#f1f4f7}
+.strategy-guide img{display:block;width:100%;height:auto;border-radius:12px;margin:20px 0}
+.order-console .strategy-guide table{min-width:0;background:var(--panel);font-size:.95rem}
+.order-console .strategy-guide th,.order-console .strategy-guide td{padding:10px;min-width:0}
