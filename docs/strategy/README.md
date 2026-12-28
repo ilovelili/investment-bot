@@ -1,5 +1,7 @@
 # How the trading bot works
 
+[English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
+
 The bot uses Alpaca Paper to simulate trades. Each completed trading hour, it looks for a new upward trend in a short list of stocks and checks every position it opened for a reason to sell. It uses cash from completed sales before drawing on its daily and monthly budgets.
 
 ## 1. Which stocks does it check?

@@ -1,5 +1,7 @@
 # 自動売買
 
+[図解でわかる自動売買の仕組み](docs/strategy/README.ja.md)
+
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
 米国株とETFを対象とする、単一オーナー向けの自動売買サイトです。銘柄ランキング、株価、ニュース、注文操作を表示します。別プロセスのワーカーがリスク管理ルールを適用し、Alpaca Paperへ注文を送信します。

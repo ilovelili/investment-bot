@@ -1,5 +1,7 @@
 # 自动交易
 
+[图解自动交易策略](docs/strategy/README.zh-CN.md)
+
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
 这是一个面向单一所有者的美股与ETF自动交易网站。网站显示关注名单排名、股价、新闻和订单控制。独立的交易进程执行风控规则，并向Alpaca Paper提交模拟订单。
