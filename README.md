@@ -8,6 +8,15 @@ A single-owner automated trading website for U.S. stocks and ETFs. The site
 shows a ranked watchlist, prices, news, and order controls. A separate worker
 enforces the risk policy and submits to Alpaca Paper.
 
+## Slack order notifications
+
+Set `SLACK_WEBHOOK_URL` in the private runtime `.env` to the incoming webhook for
+your channel and recreate the worker. The hourly bot posts each recorded order
+status and fill change with the ticker, direction, limit, filled shares, average
+fill price, JST timestamp and strategy reason. The first activation starts with
+new events. The worker retries failed deliveries and resumes from the last
+acknowledged event after restart. A lost acknowledgment can cause a duplicate.
+
 ## Start locally
 
 1. Copy `.env.example` to `.env` and run `chmod 600 .env`. Generate a unique

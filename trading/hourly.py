@@ -13,6 +13,7 @@ from trading.mcp_server import shortlist_market_brief
 
 DAILY_LIMIT = Decimal("3000")
 MONTHLY_LIMIT = Decimal("10000")
+# When changing either threshold, update docs/strategy/README*.md and the localized exits*.png charts.
 TAKE_PROFIT = Decimal("0.05")
 STOP_LOSS = Decimal("0.05")
 HOUR = timedelta(hours=1)

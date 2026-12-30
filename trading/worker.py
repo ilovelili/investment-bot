@@ -5,6 +5,7 @@ import os
 import re
 import time
 from datetime import UTC, datetime
+from threading import Thread
 
 import httpx
 import psycopg
@@ -304,6 +305,8 @@ def main():
     from trading.hourly import monitor, sync_orders
 
     broker = PaperBroker()
+    webhook = os.getenv("SLACK_WEBHOOK_URL")
+    notifier = None
     while True:
         try:
             with connect() as db:
@@ -315,6 +318,14 @@ def main():
                                       WHERE status='running'""")
                     next_brief_refresh = 0
                     while True:
+                        if hourly_enabled and webhook and (notifier is None or not notifier.is_alive()):
+                            from trading import slack
+
+                            if notifier is not None:
+                                LOG.warning("Restarting stopped Slack notifier")
+                            slack.initialize(db)
+                            notifier = Thread(target=slack.notify, args=(webhook,), daemon=True)
+                            notifier.start()
                         try:
                             refresh_snapshots(db, broker, policy["symbols"] if policy else [])
                         except BROKER_ERRORS as error:

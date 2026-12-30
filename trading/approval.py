@@ -126,7 +126,10 @@ def release_time():
     stamp = os.getenv("RELEASED_AT")
     if not stamp:
         return ""
-    released = datetime.fromisoformat(stamp).astimezone(ZoneInfo("Asia/Tokyo"))
+    try:
+        released = datetime.fromisoformat(stamp).astimezone(ZoneInfo("Asia/Tokyo"))
+    except (ValueError, OverflowError):
+        return ""
     return f'<time datetime="{released.isoformat()}">Last release {released:%Y-%m-%d %H:%M} JST</time>'
 
 

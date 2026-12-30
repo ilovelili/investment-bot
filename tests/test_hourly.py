@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from alpaca.common.exceptions import APIError
 from requests import HTTPError, Response
 
-from trading import approval, common, hourly
+from trading import approval, common, hourly, slack
 
 
 def order(symbol, side, quantity, filled, value, *, recycled=0, status="filled", day=date(2026, 12, 10)):
@@ -19,6 +19,19 @@ def order(symbol, side, quantity, filled, value, *, recycled=0, status="filled",
 
 
 class HourlyTests(unittest.TestCase):
+    def test_slack_recovers_from_unexpected_error_without_logging_secret(self):
+        with patch.object(slack, "connect"), patch.object(
+            slack, "deliver", side_effect=[ValueError("private URL"), KeyboardInterrupt]
+        ), patch.object(slack.time, "sleep"), self.assertLogs(slack.LOG, level="WARNING") as logs:
+            with self.assertRaises(KeyboardInterrupt):
+                slack.notify("private URL")
+        self.assertIn("ValueError", logs.output[0])
+        self.assertNotIn("private URL", logs.output[0])
+
+    def test_bad_release_timestamp_does_not_break_console(self):
+        with patch.dict(os.environ, {"RELEASED_AT": "invalid"}):
+            self.assertNotIn(b"Last release", approval.page("Orders", "").body)
+
     def test_fresh_crossovers_only(self):
         self.assertEqual(hourly.crossover([10] * 50 + [11]), "buy")
         self.assertEqual(hourly.crossover([10] * 50 + [9]), "sell")
@@ -126,6 +139,44 @@ class HourlyTests(unittest.TestCase):
 @unittest.skipUnless(os.getenv("TEST_PG") == "1" and os.getenv("PGDATABASE") == "trading_test",
                      "Requires disposable PostgreSQL")
 class HistoryTests(unittest.TestCase):
+    def test_slack_retries_and_resumes_without_replaying_history(self):
+        slot = datetime(2026, 12, 6, 15, 30, tzinfo=UTC)
+        with patch.dict(os.environ, {"PGUSER": "worker_service", "PGPASSWORD": "test-db"}), common.connect() as db:
+            db.execute("INSERT INTO hourly_runs VALUES (%s, 'running', 'Evaluating')", (slot,))
+            row = db.execute("""INSERT INTO hourly_orders
+                (client_id, slot, trade_date, symbol, side, quantity, limit_price, recycled, reason)
+                VALUES ('hourly-slack', %s, %s, 'XYZ', 'sell', 3, 105, 0, %s)
+                RETURNING *""", (slot, slot.date(), "5% take-profit")).fetchone()
+            update = {"client_order_id": "hourly-slack", "id": "test-id", "status": "new", "filled_qty": "0"}
+            hourly.save_order(db, row, update)
+            slack.initialize(db)
+            for qty, status in [(1, "partially_filled"), (3, "filled")]:
+                row = db.execute("SELECT * FROM hourly_orders WHERE client_id='hourly-slack'").fetchone()
+                hourly.save_order(db, row, dict(update, filled_qty=qty, filled_avg_price="105.10", status=status))
+            with patch.object(slack.requests, "post") as post, patch.object(slack.time, "sleep"):
+                slack.deliver(db, "test")
+                post.assert_not_called()
+                delay = patch.object(slack, "COMMIT_DELAY", timedelta())
+                delay.start()
+                self.addCleanup(delay.stop)
+                post.return_value.status_code = 429
+                self.assertEqual(slack.deliver(db, "test"), 60)
+                post.return_value.status_code = 200
+                post.return_value.text = "ok"
+                slack.deliver(db, "test")
+                slack.initialize(db)
+                slack.deliver(db, "test")
+                self.assertEqual(post.call_count, 3)
+                messages = [call.kwargs["json"]["text"] for call in post.call_args_list]
+                self.assertEqual(messages[0], messages[1])
+                self.assertIn("PARTIALLY FILLED", messages[1])
+                self.assertIn("3/3 shares filled", messages[2])
+                self.assertIn("5% take-profit", messages[2])
+                with common.connect() as other:
+                    other.execute("SELECT pg_advisory_lock(94812377)")
+                    self.assertEqual(slack.deliver(db, "test"), 5)
+                    self.assertEqual(post.call_count, 3)
+
     def test_fill_reconciliation_and_order_history(self):
         slot = datetime(2026, 12, 9, 15, 30, tzinfo=UTC)
         with patch.dict(os.environ, {"PGUSER": "worker_service", "PGPASSWORD": "test-db"}), common.connect() as db:

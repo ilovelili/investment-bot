@@ -52,6 +52,7 @@ services:
     command: python -m trading.worker
     environment:
       PGUSER: worker_service
+      SLACK_WEBHOOK_URL: "${SLACK_WEBHOOK_URL:-}"
       PGPASSWORD: ${WORKER_DB_PASSWORD:?required}
       ALPACA_KEY: ${ALPACA_KEY:?required}
       ALPACA_SECRET: ${ALPACA_SECRET:?required}
